@@ -5,7 +5,7 @@ Use Home Assistant, Node-RED or another local client to decide **when** to play.
 ## Connect a client
 
 1. Run the [HTTPS server](../README.md#use-a-phone-over-https) and save a playlist in PixLlama. An imported WLED playlist becomes available here after you save the copy.
-2. As the owner or a paired administrator, open **Settings → Automation**. Copy the API URL. The client must trust the certificate for that address. Keep certificate verification on.
+2. As the owner or an administrator, open **Settings → Automation**. Copy the API URL. The client must trust the certificate for that address. Keep certificate verification on.
 3. Choose **Create token** and save it in your automation system’s private credentials. PixLlama shows the token once and keeps only a digest. One token is active at a time. It remains valid until revoked. Revoke it separately when removing administrators or switching installations. Restoring a data backup can restore an older token digest.
 4. Send a GET request with the header `Authorization: Bearer YOUR_TOKEN`. Use the exact URL from Settings, with no query parameters. Browser cookies won’t authorize requests. The API accepts local HTTPS clients without an Origin header.
 

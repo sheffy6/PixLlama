@@ -2,7 +2,7 @@
 
 PixLlama starts at `v0.1.0`. While we're working toward 1.0, publish the next regular releases as `v0.1.1`, `v0.1.2` and so on. The stable channel carries these numbered releases. Builds with an `-unstable.N` suffix are previews and require a separate opt-in.
 
-Open **Settings → Software updates** on the host or a paired administrator browser. Family, guests and automation tokens cannot change software. An update affects the whole studio.
+Open **Settings → Software updates** on the host or in an administrator browser. Family, guests and automation tokens cannot change software. An update affects the whole studio.
 
 | Automatic updates | Include unstable builds | What happens                                                                 |
 | ----------------- | ----------------------- | ---------------------------------------------------------------------------- |
@@ -32,7 +32,9 @@ The updater checks the SHA-256 digest, verifies the [GitHub attestation](https:/
 
 Before a switch the launcher saves the current studio, device records, automation credentials and controller settings privately in `updates/before-update.json` under the data directory. Treat this file as sensitive. It checks HTTPS, the frontend files, local session and project while writes are blocked. Failed startup or interruption during the trial restores that snapshot and the last working application. Automatic updates turn off after a failed installation. A failed download leaves the running app alone.
 
-**Restore previous version** becomes available after a successful managed update. It switches the application back, keeps current data including subsequent edits, and disables automatic updates. The restored installation skips that build until a newer one is published. Keep independent backups for hardware failures and older versions. The first managed install has no previous managed version.
+Launchers installed from v0.1.1 or later include `admin-login.json` in the private snapshot. The v0.1.0 launcher leaves that file in place. Include the entire data directory in your own backups.
+
+**Restore previous version** becomes available after a successful managed update. It switches the application back, keeps current data including subsequent edits, and disables automatic updates. A return to v0.1.0 requires a QR pairing or local owner access because that version has no password sign-in. The restored installation skips that build until a newer one is published. Keep independent backups for hardware failures and older versions. The first managed install has no previous managed version.
 
 ## Publishing
 

@@ -1,10 +1,8 @@
-PixLlama v0.1.0 is the first release on the stable channel. We’re using the 0.1.x series while the app is in early development.
+PixLlama v0.1.1 adds optional local admin sign-in.
 
-Check for releases under **Settings → Software updates**.
+- Open **Settings → Admin sign-in** on the host or an existing administrator browser. Set a password once, then open the displayed HTTPS address in any of your other browsers and sign in.
+- Choose **Remember this browser for 30 days** on personal devices. Sign out in Settings or remove a session from **Trusted devices**.
+- Tabs left on the pairing screen now check for access when you return to them.
+- Existing QR pairings stay active. Keep one administrator pairing for recovery or rollback to v0.1.0. Continue using QR codes for family and guests.
 
-- Install stable updates when you choose. Automatic updates and unstable builds both start off.
-- Review the release notes before updating. Installations wait for playback to finish.
-- PixLlama checks the release signature and dependency advisories, backs up your studio, and returns to the previous version if startup fails.
-- Restore the previous version without losing edits made since the update.
-
-For the first installation, follow the [update guide](https://github.com/sheffy6/PixLlama/blob/main/docs/updates.md). Older installations need a one-time upgrade to the managed launcher.
+Read the [sign-in and recovery guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#admin-sign-in).

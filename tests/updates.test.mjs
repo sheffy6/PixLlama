@@ -213,12 +213,15 @@ test('failed trial or interrupted activation recovers project, device records an
   for (const interrupt of [false, true]) {
     const a = setup(t)
     const devices = join(a.config.dataDir, 'devices.json')
+    const login = join(a.config.dataDir, 'admin-login.json')
+    writeFileSync(login, 'original')
     writeFileSync(devices, 'old')
     let journal
     a.config.worker.start = async (_dir, trial) => {
       if (!trial) return
       writeFileSync(a.project, 'damaged')
       writeFileSync(devices, 'changed')
+      writeFileSync(login, 'changed')
       journal = readFileSync(join(a.config.dataDir, 'updates/state.json'))
       throw Error('bad release')
     }
@@ -227,6 +230,7 @@ test('failed trial or interrupted activation recovers project, device records an
     if (interrupt) {
       writeFileSync(join(a.config.dataDir, 'updates/state.json'), journal)
       writeFileSync(a.project, 'damaged')
+      writeFileSync(login, 'damaged')
       await manager(a.config).start()
     }
     const current = manager(a.config).request()
@@ -235,6 +239,7 @@ test('failed trial or interrupted activation recovers project, device records an
     assert.match(current.error, /restored/i)
     assert.equal(readFileSync(a.project, 'utf8'), '{"scenes":[]}')
     assert.equal(readFileSync(devices, 'utf8'), 'old')
+    assert.equal(readFileSync(login, 'utf8'), 'original')
   }
 })
 test('only owner or paired administrator can request an update. Restart guard also covers automation', async (t) => {
@@ -256,7 +261,7 @@ test('only owner or paired administrator can request an update. Restart guard al
   }
   assert.equal((await call(f, '127.0.0.1', 'updates', { data: install })).status, 401)
   blocked = true
-  for (const path of ['control', 'power', 'show', 'studio'])
+  for (const path of ['control', 'power', 'show', 'studio', 'admin-password', 'login'])
     assert.equal((await owner(path, {})).status, 503)
   assert.equal(f.writes.length, 0)
 })

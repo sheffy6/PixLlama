@@ -8,6 +8,7 @@ import {
   House,
   ImagePlus,
   LoaderCircle,
+  LockKeyhole,
   Radio,
   RefreshCw,
   Download,
@@ -23,6 +24,7 @@ import { Editor } from './Editor'
 import { TrustedDevices, SignOut, type Session } from './Devices'
 import { Automation } from './Automation'
 import { Updates } from './Updates'
+import { AdminPassword } from './AdminLogin'
 import './setup.css'
 
 type Config = { needsSetup: boolean; host: string; forcedPreview: boolean }
@@ -38,6 +40,7 @@ type Step =
   | 'trace'
   | 'automation'
   | 'updates'
+  | 'admin'
 const demo = defaults(80, 98)
 
 export function useFirstRun(enabled: boolean) {
@@ -207,6 +210,14 @@ export function Setup({
   }
   if (step === 'automation') return <Automation close={() => go('settings')} />
   if (step === 'updates') return <Updates close={() => go('settings')} />
+  if (step === 'admin')
+    return (
+      <AdminPassword
+        wizard={wizard}
+        signedIn={session.role === 'admin' && !!session.login}
+        close={() => go(wizard ? 'ready' : 'settings')}
+      />
+    )
   if (step === 'pair')
     return <TrustedDevices session={session} close={() => go(wizard ? 'ready' : 'settings')} />
   if (step === 'photo' || step === 'trace')
@@ -341,6 +352,13 @@ export function Setup({
             </button>
             {manage && (
               <>
+                {location.protocol === 'https:' && (
+                  <button onClick={() => go('admin')}>
+                    <LockKeyhole />
+                    Admin sign-in
+                    <ChevronRight />
+                  </button>
+                )}
                 <button onClick={() => go('pair')}>
                   <Smartphone />
                   Trusted devices
@@ -369,7 +387,7 @@ export function Setup({
               </>
             )}
           </div>
-          {session.role !== 'owner' && <SignOut />}
+          {session.role !== 'owner' && <SignOut login={session.login} />}
         </>
       )}
       {step === 'controller' && (
@@ -488,9 +506,17 @@ export function Setup({
         <>
           <h3>{config?.host ? 'Connected to ' + config.host : 'Preview mode'}</h3>
           <p>
-            {count} LEDs · {layout.paths.length} {layout.paths.length === 1 ? 'run' : 'runs'}. Pair
-            another browser with a single-use QR code over HTTPS, or do it later in Settings.
+            {count} LEDs · {layout.paths.length} {layout.paths.length === 1 ? 'run' : 'runs'}.
+            {location.protocol === 'https:'
+              ? ' Use an admin password for your own browsers and QR codes for family or guests. You can set these up later in Settings.'
+              : ' Enable HTTPS to set up admin sign-in and pair devices.'}
           </p>
+          {manage && location.protocol === 'https:' && (
+            <button className="outline setup-wide" onClick={() => go('admin')}>
+              <LockKeyhole />
+              Admin sign-in
+            </button>
+          )}
           <button className="outline setup-wide" onClick={() => go('pair')}>
             <Smartphone />
             Pair a device

@@ -146,7 +146,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     },
     body: body ? JSON.stringify(body) : undefined,
   })
-  if (res.status === 401) unpaired()
+  if (res.status === 401 && path !== 'session') unpaired()
   const value = await res.json()
   if (!res.ok) throw new Error(value.error)
   return value

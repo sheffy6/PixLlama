@@ -294,7 +294,15 @@ export async function createStudio({
         server: {
           middlewareMode: true,
           fs: {
-            deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.pixllama/**', '**/.luma/**'],
+            deny: [
+              '.env',
+              '.env.*',
+              '*.{crt,pem}',
+              '**/.git/**',
+              '**/.pixllama/**',
+              '**/.luma/**',
+              '**/admin-login.json*',
+            ],
           },
         },
       })
@@ -327,12 +335,12 @@ export async function createStudio({
       const local = ['127.0.0.1', '::1'].includes(address)
       const authority = (name) => name + (port === (secure ? 443 : 80) ? '' : ':' + port)
       // Never infer ownership from Host or any proxy header alone. A request
-      // via the LAN name still has to pair even when sent from the host.
+      // via the LAN name still needs a session even when sent from the host.
       const owner =
         local && (host === authority('localhost') || (!secure && host === authority('127.0.0.1')))
       const remote =
         secure && !dev && (local || privateIp(address)) && hosts.some((name) => authority(name) === host)
-      if (!owner && !remote) fail(403, 'Open the studio locally or scan a pairing code.')
+      if (!owner && !remote) fail(403, 'Open the studio at its local address.')
       const path = new URL(req.url, origin).pathname
       if (write && updates.blocked()) fail(503, 'PixLlama is restarting. Try again in a moment.')
       if (path === '/api/control') {
@@ -367,7 +375,19 @@ export async function createStudio({
           post = req.method === 'POST'
         const device = owner ? null : trust.identify(req)
         if (get && path === '/api/session')
-          return json(owner ? { role: 'owner' } : device ? trust.summary(device) : { role: 'unpaired' })
+          return json(
+            owner
+              ? { role: 'owner' }
+              : device
+                ? trust.summary(device)
+                : { role: 'unpaired', adminLogin: trust.configured() },
+          )
+        if (post && path === '/api/login') {
+          if (!remote || owner || !secure || dev || req.url !== path)
+            fail(403, 'Sign in using the local HTTPS address.')
+          if (device) fail(409, 'This browser already has access. Refresh or sign out first.')
+          return json(await trust.signIn(await body(req, 4096), res))
+        }
         if (post && path === '/api/pair') {
           if (!remote || owner || !secure) fail(403, 'Open the QR code on the new device.')
           if (device) fail(409, 'This browser is already paired.')
@@ -387,6 +407,26 @@ export async function createStudio({
           if (data?.targetId && data.targetId !== selected.targetId)
             fail(409, 'The controller changed. Refresh and try again.')
           return data
+        }
+        if (path === '/api/admin-password') {
+          if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage sign-in.')
+          if (!secure || dev || req.url !== path) fail(403, 'Use HTTPS to manage admin sign-in.')
+          if (get) {
+            const name = hosts.find((h) => h !== 'localhost' && h !== '127.0.0.1') ?? hosts[0]
+            return json({
+              configured: trust.configured(),
+              url: owner ? name && 'https://' + authority(name) : origin,
+            })
+          }
+          if (post) {
+            const data = await input(4096)
+            if (data?.action === 'reset') {
+              if (!owner) fail(403, 'Reset admin sign-in from the server console.')
+              return json(await trust.resetPassword())
+            }
+            return json(await trust.password(data, check))
+          }
+          fail(405, 'Use GET or POST.')
         }
         if (path === '/api/updates') {
           if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage updates.')

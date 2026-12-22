@@ -164,6 +164,66 @@ dialog.devices {
   color: #ffabb3;
   margin-top: 16px;
 }
+input[name='username'][hidden] {
+  display: none;
+}
+.admin-field > div {
+  position: relative;
+}
+.admin-field > div input {
+  padding-right: 48px;
+}
+.admin-field .icon {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 44px;
+  height: 44px;
+}
+.remember-login {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 9px 0 -10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.remember-login input {
+  accent-color: var(--violet);
+  margin: 0;
+  height: 19px;
+  width: 19px;
+  flex-shrink: 0;
+}
+.admin-hint {
+  margin-top: 9px;
+  font-size: 13px;
+}
+.admin-success {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #81e3c3;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.admin-address {
+  border-top: var(--line);
+  padding-top: 12px;
+  margin-top: 16px;
+}
+.admin-address code {
+  display: block;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.access-card .trust-setup + .trust-setup {
+  margin-top: 0;
+  border-top: none;
+}
 .access-symbol {
   margin-top: 26px;
   background: #163833;
