@@ -1,4 +1,6 @@
-PixLlama can now check for releases under **Settings → Software updates**.
+PixLlama v0.1.0 is the first release on the stable channel. We’re using the 0.1.x series while the app is in early development.
+
+Check for releases under **Settings → Software updates**.
 
 - Install stable updates when you choose. Automatic updates and unstable builds both start off.
 - Review the release notes before updating. Installations wait for playback to finish.

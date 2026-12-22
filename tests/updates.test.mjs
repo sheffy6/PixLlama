@@ -12,10 +12,10 @@ import { manager } from '../updates/manager.mjs'
 import { workers } from '../updates/worker.mjs'
 import { call, fixture } from './fixture.mjs'
 
-const initial = { tag: 'v1.1.0', seq: 5 }
+const initial = { tag: 'v0.1.0', seq: 5 }
 const hash = 'a'.repeat(64)
-const stable = { tag: 'v1.1.1', seq: 7, hash, notes: 'notes' }
-const preview = { tag: 'v1.1.1-unstable.8', seq: 8, hash, notes: 'notes' }
+const stable = { tag: 'v0.1.1', seq: 7, hash, notes: 'notes' }
+const preview = { tag: 'v0.1.1-unstable.8', seq: 8, hash, notes: 'notes' }
 const list = [stable, preview].map((r) => ({
   tag_name: r.tag,
   name: 'PixLlama ' + r.tag + ' · build ' + r.seq,
@@ -55,6 +55,15 @@ function setup(t, options = {}) {
 const automatic = { action: 'preference', key: 'automatic', value: true }
 const unstable = { action: 'preference', key: 'unstable', value: true }
 
+test('0.1.x advances through double-digit patches on the stable channel', () => {
+  const current = { tag: 'v0.1.9', seq: 20 }
+  const patch = { ...list[0], name: 'PixLlama v0.1.10 · build 21', tag_name: 'v0.1.10' }
+  const upcoming = { ...list[1], tag_name: 'v0.1.11-unstable.22' }
+  assert.equal(offer([upcoming, patch], current, false).tag, patch.tag_name)
+  assert.equal(offer([upcoming, patch], current, true).tag, upcoming.tag_name)
+  assert.equal(offer([patch], { tag: 'v0.1.11', seq: 0 }, false), null)
+})
+
 test('release policy rejects partial, mismatched, draft, duplicate, old and unselected prereleases', () => {
   assert.deepEqual(offer(list, initial, false), stable)
   assert.deepEqual(offer(list, initial, true), preview)
@@ -62,7 +71,7 @@ test('release policy rejects partial, mismatched, draft, duplicate, old and unse
   assert.equal(offer(list, initial, true, 8), null)
   assert.equal(
     offer(
-      [...list, { ...list[1], tag_name: 'v1.1.1-unstable.6' }].filter((r) => r !== list[1]),
+      [...list, { ...list[1], tag_name: 'v0.1.1-unstable.6' }].filter((r) => r !== list[1]),
       { tag: stable.tag, seq: 0 },
       true,
     ),
@@ -83,7 +92,7 @@ test('release policy rejects partial, mismatched, draft, duplicate, old and unse
   assert.equal(
     offer(
       [
-        { ...list[0], tag_name: 'v0.2.0' },
+        { ...list[0], tag_name: 'v0.0.9' },
         { ...list[0], tag_name: '../x' },
       ],
       initial,

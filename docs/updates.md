@@ -1,5 +1,7 @@
 # Software updates
 
+PixLlama starts at `v0.1.0`. While we're working toward 1.0, publish the next regular releases as `v0.1.1`, `v0.1.2` and so on. The stable channel carries these numbered releases. Builds with an `-unstable.N` suffix are previews and require a separate opt-in.
+
 Open **Settings → Software updates** on the host or a paired administrator browser. Family, guests and automation tokens cannot change software. An update affects the whole studio.
 
 | Automatic updates | Include unstable builds | What happens                                                                 |
@@ -36,5 +38,5 @@ Before a switch the launcher saves the current studio, device records, automatio
 
 - On each pull request the required **PixLlama tests** job includes dependency review, a lockfile audit, server and browser tests, runtime checks and package validation. A pull request cannot publish a release.
 - Pushes to protected `main` produce GitHub prereleases named `vX.Y.Z-unstable.N`, where N is the CI run number. They include only the packaged application and a verification bundle.
-- For a stable release, bump the package version and lockfile, update `RELEASE.md`, and merge through the normal checks. From **Actions → CI → Run workflow** select `main` and enable **Publish the version in package.json as a stable release**. A normal manual test run leaves publishing off. Use a new version for each stable release. Preserve the workflow name, file path, release titles and run sequence.
+- For each subsequent stable release, run `npm version patch --no-git-tag-version` to update the package version and lockfile. Update `RELEASE.md` and merge through the normal checks. From **Actions → CI → Run workflow** select `main` and enable **Publish the version in package.json as a stable release**. A normal manual test run leaves publishing off. Use a new version for each stable release. Preserve the workflow name, file path, release titles and run sequence.
 - The signing job checks the current main commit and both CodeQL analyses before signing on GitHub-hosted infrastructure. It never executes code from the downloaded package. The release is associated with the checked commit and includes `pixllama.json.gz` and `pixllama.sigstore.json`. A signature verifies provenance. It cannot guarantee that a release has no bugs.

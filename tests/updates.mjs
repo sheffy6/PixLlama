@@ -11,10 +11,10 @@ for (const engine of [chromium, webkit]) {
   let idle = false
   const updater = manager({
     dataDir: dir,
-    initial: { tag: 'v1.1.0', seq: 1 },
+    initial: { tag: 'v0.1.0', seq: 1 },
     worker: { start: async () => {}, stop: async () => {}, freeze: async () => idle, unfreeze() {} },
     find: async (_, unstable) => ({
-      tag: unstable ? 'v1.1.1-unstable.123' : 'v1.1.1',
+      tag: unstable ? 'v0.1.1-unstable.123' : 'v0.1.1',
       notes: 'Release notes <script> example. ' + 'LongWord'.repeat(16),
       seq: 123,
       hash: 'a'.repeat(64),
@@ -52,24 +52,24 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await preview.getAttribute('aria-checked'), 'false')
     await shot('initial')
     await click('Check for updates')
-    await button('Update to v1.1.1').waitFor()
+    await button('Update to v0.1.1').waitFor()
     await hit(preview)
-    await button('Update to v1.1.1-unstable.123').waitFor()
+    await button('Update to v0.1.1-unstable.123').waitFor()
     assert.equal(await auto.getAttribute('aria-checked'), 'false')
     await hit(page.getByText('What’s new in', { exact: false }))
     await page.getByText(/Release notes <script>/).waitFor()
     await shot('available')
-    await click('Update to v1.1.1-unstable.123')
+    await click('Update to v0.1.1-unstable.123')
     await button('Cancel pending change').waitFor()
     await click('Cancel pending change')
     await hit(preview)
-    await button('Update to v1.1.1').waitFor()
+    await button('Update to v0.1.1').waitFor()
     idle = true
     await hit(auto)
     await button('Reload PixLlama').waitFor()
     await shot('installed')
     await click('Restore previous version')
-    await click('Restore v1.1.0')
+    await click('Restore v0.1.0')
     await page.getByText('Previous version restored.', { exact: false }).waitFor()
     assert.equal(await auto.getAttribute('aria-checked'), 'false')
     assert.equal(f.writes.length, 0)
