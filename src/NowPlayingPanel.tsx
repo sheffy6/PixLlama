@@ -73,7 +73,7 @@ export function PlaylistBar({
         <div>
           {unavailable ||
             (override ? (
-              <>{name} · Restarts from the beginning</>
+              <>{name} paused · Resuming starts from the beginning</>
             ) : (
               <>
                 {!watching && current && <span>Now · {current}</span>}
@@ -140,7 +140,7 @@ export function NowPlayingPanel({
                 : message
                   ? retrying
                     ? 'Reconnecting…'
-                    : 'Feed unavailable'
+                    : 'Live feed unavailable'
                   : 'Connecting…'}
             </h2>
             <p>

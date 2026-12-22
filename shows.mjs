@@ -25,7 +25,7 @@ function snapshot({ name, look, seconds, fade } = {}) {
     typeof seconds !== 'number' ||
     typeof fade !== 'number'
   )
-    fail('Use 1–3600 seconds per scene and a fade of up to 30 seconds within that time.')
+    fail('Each scene must be 1–3,600 seconds, with a fade-in of 0–30 seconds within that time.')
   const { fx, pal, colors, bri, sx, ix, blocks, swatches } = look
   return {
     name: title(name),
@@ -44,7 +44,7 @@ export function editShows(shows = [], update) {
   }
   const { id, name, repeats, cues } = update.list || {}
   if (id !== undefined && !shows.some((s) => s.id === id)) fail('Playlist unavailable.', 404)
-  if (!id && shows.length >= 32) fail('Delete a playlist to make space.')
+  if (!id && shows.length >= 32) fail('Playlist limit reached (32). Delete a playlist to make room.')
   if (
     !Number.isInteger(repeats) ||
     repeats < 0 ||
@@ -107,8 +107,8 @@ function presetLook(p, notes, bank, count) {
   const slider = (v, def) => (v === undefined ? def : s.fx === 83 ? v + 1 : pct(v))
   if (p.bri === undefined) notes.add('Missing brightness defaults to 80%.')
   if (s.rev || s.o1 || s.o2 || s.o3 || s.c1 || s.c2 || s.c3)
-    notes.add('Uses studio wiring and standard effect options.')
-  if (effect.pal && !s.pal) notes.add('Default palettes use the studio equivalent.')
+    notes.add('Uses your PixLlama wiring order and default effect options.')
+  if (effect.pal && !s.pal) notes.add('Default palettes are mapped to PixLlama equivalents.')
   const look = {
     fx: s.fx,
     pal: effect.pal === 0 ? 0 : s.fx === 9 ? 11 : s.pal || effect.pal,
@@ -119,7 +119,8 @@ function presetLook(p, notes, bank, count) {
   }
   if (look.pal >= 128) {
     look.swatches = bank.get(look.pal)
-    if (look.swatches) notes.add('Custom colors require the same palettes on WLED.')
+    if (look.swatches)
+      notes.add('Custom WLED palettes must stay unchanged on the controller to play accurately.')
   }
   return validLook(look, true) ? look : undefined
 }
@@ -143,7 +144,7 @@ export function importShows(raw, bank = new Map(), count) {
       notes = new Set()
     if (p.r || p.repeat < 0) notes.add('Shuffle is off in this copy.')
     if (p.end) notes.add('The last scene stays on instead of loading an end preset.')
-    if (p.ps.length > 32) notes.add('Only the first 32 steps were read.')
+    if (p.ps.length > 32) notes.add('Only the first 32 scenes were imported.')
     for (const [i, id] of p.ps.slice(0, 32).entries()) {
       const look = savedId(id) && presetLook(raw[id], notes, bank, count)
       if (!look) {
@@ -155,7 +156,7 @@ export function importShows(raw, bank = new Map(), count) {
       const transition = tenths(p.transition, i, 0)
       const fade = Math.min(seconds, 30, transition)
       if (seconds !== duration || fade !== transition)
-        notes.add('Some timings were adjusted to the studio limits.')
+        notes.add('Some durations or fades were adjusted to fit PixLlama limits.')
       cues.push({ name: label(id), look, seconds, fade })
     }
     const repeats = Number.isInteger(p.repeat) ? Math.min(255, Math.abs(p.repeat)) : 0

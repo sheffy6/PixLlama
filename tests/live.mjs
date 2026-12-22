@@ -92,7 +92,7 @@ async function exercise(engine, phone) {
     f.device.state.seg[0].grp = 3
     await tap('Live edit')
     await page.getByRole('alert').waitFor()
-    assert.match(await page.getByRole('alert').innerText(), /Live stopped/)
+    assert.match(await page.getByRole('alert').innerText(), /Live edit stopped/)
     assert.equal(await btn('Preview').getAttribute('aria-pressed'), 'true')
     console.log(engine.name(), 'live controls passed')
   } finally {

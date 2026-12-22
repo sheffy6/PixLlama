@@ -142,7 +142,7 @@ async function observe(engine, phone) {
     // a frozen frame as current output or repeatedly evict the other viewer.
     if (!phone) {
       peek.colors = null
-      await page.getByText('Feed unavailable').waitFor({ timeout: 6500 })
+      await page.getByText('Live feed unavailable').waitFor({ timeout: 6500 })
       await page.evaluate(() => {
         window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
         window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))

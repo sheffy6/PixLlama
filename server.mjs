@@ -109,7 +109,7 @@ export async function createStudio({
   let saving = false
   async function save(update) {
     if (saving || update.revision !== project.revision)
-      fail(409, 'The studio changed on another device. Refresh and try again.')
+      fail(409, 'Changes were saved on another device. Refresh and try again.')
     const next = { ...project, revision: project.revision + 1 }
     if (update.action === 'layout') {
       if (!validateLayout(update.layout)) fail(400, 'Check the photo and finish tracing each run.')
@@ -118,7 +118,8 @@ export async function createStudio({
       const { name, look } = update
       if (typeof name !== 'string' || !name.trim() || name.length > 50 || !validLook(look))
         fail(400, 'Check your scene settings.')
-      if (project.scenes.length >= 200) fail(400, 'Delete a scene to make space.')
+      if (project.scenes.length >= 200)
+        fail(400, 'Scene limit reached (200). Delete a scene to make room.')
       next.scenes = [{ id: randomUUID(), name: name.trim(), look }, ...project.scenes]
     } else if (update.action === 'delete') {
       next.scenes = project.scenes.filter((s) => s.id !== update.id)
@@ -151,7 +152,7 @@ export async function createStudio({
     }
     async function wled(payload, presets = false, page) {
       const before = version
-      if (!controller) fail(503, 'Preview only. Connect a controller in Settings or set WLED_URL.')
+      if (!controller) fail(503, 'No controller connected. Connect WLED in Settings or set WLED_URL.')
       const reconcile = presets ? null : peek.beginRequest()
       try {
         const endpoint = new URL(
@@ -187,8 +188,8 @@ export async function createStudio({
         fail(
           502,
           payload
-            ? 'Could not confirm the change. Check WLED before retrying.'
-            : 'Cannot reach WLED. Check Wi-Fi and retry.',
+            ? 'Couldn’t confirm the change. Check WLED before trying again.'
+            : 'Can’t reach WLED. Check Wi-Fi and try again.',
         )
       }
     }
@@ -546,7 +547,10 @@ export async function createStudio({
       res.end(bytes)
     } catch (e) {
       if (!e.status) console.error(e.message)
-      json({ error: e.status ? e.message : 'Studio error. Check the studio server.' }, e.status || 500)
+      json(
+        { error: e.status ? e.message : 'Server error. Check that PixLlama is running.' },
+        e.status || 500,
+      )
     }
   })
   return server

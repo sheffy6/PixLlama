@@ -181,7 +181,7 @@ export function TrustedDevices({ close, session }: { close: () => void; session:
         </>
       ) : invite ? (
         <div className="invitation">
-          <p>Scan with the Camera app on the same Wi-Fi. Open the link in Safari and name the device.</p>
+          <p>Scan on the same Wi-Fi, open the link in your browser, and name the device.</p>
           <div className="qr">
             {qr && left > 0 ? (
               <img src={qr} alt="Single-use pairing code" />
@@ -296,15 +296,15 @@ export function TrustedDevices({ close, session }: { close: () => void; session:
               </div>
               <p className="access-copy">
                 {role === 'family'
-                  ? 'Full studio access for 180 days, including your photo, layout and saved scenes.'
+                  ? 'Full PixLlama access for 180 days, including your photo, layout, scenes, and playlists.'
                   : 'A 12-hour remote for power, brightness and saved scenes. Your photo stays private.'}
               </p>
               {list.issuer && (
                 <details className="trust-setup">
-                  <summary>First time using HTTPS on iPhone?</summary>
+                  <summary>First time using HTTPS on iPhone or iPad?</summary>
                   <p>
-                    Only proceed if you trust the studio’s certificate authority. It can issue
-                    certificates for other sites too. Never bypass a browser warning.
+                    Only proceed if you trust PixLlama’s certificate authority. It can issue certificates
+                    for other sites too. Never bypass a browser warning.
                   </p>
                   <ol>
                     <li>
@@ -332,7 +332,8 @@ export function TrustedDevices({ close, session }: { close: () => void; session:
             </>
           ) : list ? (
             <p className="note">
-              Pairing needs an HTTPS address. Check Wi-Fi and the certificate, then restart the studio.
+              Pairing requires HTTPS on your local network. Check Wi-Fi and the certificate, then restart
+              PixLlama.
             </p>
           ) : (
             !error && <p>Loading devices…</p>
@@ -370,7 +371,7 @@ export function SignOut() {
         }}
       >
         {confirm ? <Check /> : <LogOut />}
-        {confirm ? 'Confirm removal' : 'Unpair'}
+        {confirm ? 'Confirm unpair' : 'Unpair'}
       </button>
       {error && <p role="alert">{error}</p>}
     </>
@@ -484,7 +485,7 @@ export function Access({ children }: { children: (session: Session) => ReactNode
               setCode(null)
               const state = await api<AccessState>('session')
               if (state.role === 'unpaired')
-                throw new Error('Allow cookies in Safari and ask for a new pairing code.')
+                throw new Error('Allow cookies in your browser and ask for a new pairing code.')
               setSession(state)
             } catch (e) {
               setError((e as Error).message)
@@ -498,7 +499,7 @@ export function Access({ children }: { children: (session: Session) => ReactNode
             Device name
             <input
               type="text"
-              placeholder="My iPhone"
+              placeholder="My phone"
               required
               autoComplete="off"
               maxLength={48}

@@ -161,7 +161,7 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     } catch (e) {
       failed = true
       stopLive()
-      toast((action === 'live' ? 'Live stopped. ' : '') + (e as Error).message, true)
+      toast((action === 'live' ? 'Live edit stopped. ' : '') + (e as Error).message, true)
     } finally {
       writing.current = false
       setSending(null)
@@ -185,7 +185,7 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     if (active.current || writing.current || !device.current || document.hidden) return
     active.current = true
     setLive(true)
-    toast('Live on · Edits go straight to your lights')
+    toast('Live edit on · Edits go straight to your lights')
     edit(look)
   }
   function togglePlaylist() {

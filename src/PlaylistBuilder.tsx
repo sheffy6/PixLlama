@@ -92,7 +92,7 @@ function Library({
   return (
     <div className="show-library">
       <div className="row between">
-        <h3>Add a scene</h3>
+        <h3>Add scene</h3>
         <button className="compact-back" aria-label="Back to timeline" onClick={back}>
           <ArrowLeft />
           Timeline
@@ -125,7 +125,7 @@ function Library({
         {category === 'Scenes' && choice(current, -1, 'Current design')}
         {filtered.map((entry, i) => choice(entry, i))}
         {!filtered.length && (
-          <p>{entries.length ? 'No matches.' : 'Save a scene in the studio to see it here.'}</p>
+          <p>{entries.length ? 'No matches.' : 'Save a scene in PixLlama to see it here.'}</p>
         )}
       </div>
     </div>
@@ -331,15 +331,15 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
   const photo = { layout, count, reverse: controller?.reverse, paused: true }
   const active = running && player.status.id === list.id
   const help = full
-    ? '32 scenes maximum'
+    ? 'Maximum of 32 scenes reached.'
     : !controller
-      ? 'Preview only · Connect in Settings to play on lights.'
+      ? 'Preview only · Connect WLED in Settings to play on lights.'
       : running
-        ? 'Stop turns the lights off.'
+        ? 'Stop & turn off switches the lights off.'
         : !list.name.trim() && cue
           ? 'Name your playlist to save it.'
           : dirty || !list.id
-            ? 'Save before playing on lights.'
+            ? 'Save the playlist before playing on lights.'
             : 'Playback continues when you close the app.'
   return (
     <Modal title="Playlists" kind={'shows' + (library ? ' adding' : '')} close={exit}>
@@ -388,8 +388,8 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
             {imports && (
               <>
                 <h3>On WLED</h3>
-                <p>Open a copy to edit it here. Controller presets stay unchanged.</p>
-                {!imports.length && <p>No saved playlists found.</p>}
+                <p>Open a copy to edit in PixLlama. Your WLED presets stay unchanged.</p>
+                {!imports.length && <p>No playlists found on WLED.</p>}
                 {imports.map(({ source, list: copy, skipped, notes }) => (
                   <div key={source} className="import-entry">
                     <button
@@ -399,7 +399,9 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
                     >
                       <Download />
                       <span>{copy.name}</span>
-                      <small>{copy.cues.length} scenes</small>
+                      <small>
+                        {copy.cues.length} {copy.cues.length === 1 ? 'scene' : 'scenes'}
+                      </small>
                     </button>
                     {!!skipped.length && <p>Unsupported scenes skipped · {skipped.join(', ')}</p>}
                     {!!notes.length && <p>{notes.join(' ')}</p>}
@@ -419,7 +421,7 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
                 <Mini look={s.cues[0].look} />
                 <span>{s.name}</span>
                 <small>
-                  {s.cues.length} · {fmt(total(s.cues))}
+                  {s.cues.length} {s.cues.length === 1 ? 'scene' : 'scenes'} · {fmt(total(s.cues))}
                 </small>
               </button>
             ))}
@@ -671,7 +673,9 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
                         </button>
                       </div>
                     </div>
-                    {pixels(cue.look) && <small>Individual LED patterns switch instantly.</small>}
+                    {pixels(cue.look) && (
+                      <small>Per-LED patterns switch instantly without fading.</small>
+                    )}
                   </>
                 )}
               </div>

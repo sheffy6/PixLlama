@@ -150,7 +150,7 @@ export function PatternBuilder({ pattern, count, pitch, save, change, compact, p
     if (Number.isFinite(n) && n > 0)
       replace({ length: Math.min(max, Math.max(1, Math.round(n / factor))) })
   }
-  const hint = nativePattern(blocks) === null ? 'Individual LEDs' : 'Native WLED'
+  const hint = nativePattern(blocks) === null ? 'Per-LED pattern' : 'Native WLED'
   return (
     <>
       {!compact && (
@@ -202,7 +202,7 @@ export function PatternBuilder({ pattern, count, pitch, save, change, compact, p
             <button
               className="lamp-line"
               aria-label={'First ' + shown + ' LEDs. Select a group'}
-              title="Tap a light to select its group"
+              title="Tap an LED to select its group"
               onClick={(e) => {
                 if (e.detail === 0) {
                   select((index + 1) % blocks.length)
@@ -419,7 +419,7 @@ export function PatternBuilder({ pattern, count, pitch, save, change, compact, p
           {pitch
             ? ' · ' +
               round(current.length * pitch) +
-              ' inches · ' +
+              ' in · ' +
               round((current.length * pitch) / 12) +
               ' ft'
             : ''}
@@ -436,7 +436,7 @@ export function PatternBuilder({ pattern, count, pitch, save, change, compact, p
           Save scene
         </button>
         <div className="pattern-output">
-          {hint} · {count} lights
+          {hint} · {count} LEDs
         </div>
       </aside>
     </>

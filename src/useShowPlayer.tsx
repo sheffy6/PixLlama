@@ -81,7 +81,7 @@ export function useShowPlayer(
       setFailure(
         e instanceof TypeError
           ? !id && status.id
-            ? 'Couldn’t confirm Stop. Check the connection and light power.'
+            ? 'Couldn’t confirm stop. Check the connection and light power.'
             : 'Couldn’t confirm playback. Check the connection.'
           : (e as Error).message,
       )
@@ -107,7 +107,7 @@ export type ShowPlayer = ReturnType<typeof useShowPlayer>
 export function PlaybackBar({ player }: { player: ShowPlayer }) {
   const { status: s, failure, busy, command, feedback } = player
   const message =
-    failure || s.error || (s.id && player.stale && 'Reconnecting · Showing last known playback')
+    failure || s.error || (s.id && player.stale && 'Reconnecting · Showing last known status')
   if (!s.id && !message)
     return feedback ? (
       <p className="show-feedback" role="status">

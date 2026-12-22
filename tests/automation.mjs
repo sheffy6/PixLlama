@@ -90,7 +90,7 @@ for (const engine of [chromium, webkit]) {
     assert.equal(f.device.state.on, false)
     await open()
     await click('Revoke token')
-    await click('Confirm revocation')
+    await click('Revoke token')
     await button('Create token').waitFor()
     assert.equal((await send()).status, 401)
     assert.deepEqual(errors, [])

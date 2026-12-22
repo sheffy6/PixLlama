@@ -1,6 +1,6 @@
 # <img src="public/mark.svg" width="40" alt="" /> PixLlama
 
-Preview [WLED](https://kno.wled.ge/) effects on a photo of your house. Trace the wiring once, build patterns, arrange scenes into playlists, then watch the actual controller output follow the same path. PixLlama runs on your own computer and works in desktop and mobile browsers.
+**PixLlama** is a local lighting studio for designing, previewing, and controlling [WLED](https://kno.wled.ge/) lights on your house. Upload a photo and trace your roofline once, then test effects and custom patterns on screen before applying them to your lights—or edit live, run playlists, and see what’s playing right on the photo. It runs on your own computer and works in desktop and mobile browsers.
 
 ![The Twinklefox effect on a snowy sample house in PixLlama](docs/desktop.png)
 
@@ -8,7 +8,7 @@ Preview [WLED](https://kno.wled.ge/) effects on a photo of your house. Trace the
 
 ## Try it without hardware
 
-Install [Node.js 26 LTS](https://nodejs.org/en/download) and npm. If you use nvm, run `nvm install` in the cloned folder before installing dependencies. The included `.nvmrc` selects Node 26.
+Requires [Node.js 26 LTS](https://nodejs.org/en/download) and npm. If you use nvm, run `nvm install` in the cloned folder to match `.nvmrc` before installing dependencies.
 
 ```sh
 git clone https://github.com/sheffy6/PixLlama.git
@@ -17,56 +17,61 @@ npm ci
 npm run dev
 ```
 
-Open [PixLlama on this computer](http://127.0.0.1:4173). A fresh install starts with a generated sample house and 300 simulated LEDs. **Offline** means no controller is connected. You can still try the effects, upload a photo, edit the layout and save scenes.
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in your browser. A fresh install starts with a generated sample house and 300 simulated LEDs. **Offline** means no controller is connected—you can still try effects, upload a photo, edit the layout, and save scenes.
 
-1. Choose **Upload photo** and tap the corners in wiring order. Start a **New run** wherever the wire crosses a gap.
-2. Try one of 23 effects or open **Patterns** to arrange colors and unlit spaces. **Save scene** keeps the design and brightness.
-3. Stay in **Preview** to experiment. The animation estimates the colors and movement you’ll see on the lights.
+1. Choose **Upload photo** and tap corners in wiring order. Start a **New run** wherever there’s an unlit gap.
+2. Try one of 23 built-in effects or open **Patterns** to arrange colors and unlit gaps. **Save scene** stores the design and brightness.
+3. Stay in **Preview** to experiment without touching your actual lights. The animation estimates the colors and movement you’ll see on your house.
 
 ## Connect WLED
 
-Choose **Get started** on first launch or open **Settings → Connect WLED** later. Pick a nearby controller advertising WLED over Bonjour or enter a private IPv4 address or `.local` name. PixLlama checks the device on HTTP port 80 before you connect. The saved connection uses the checked IP. If your router changes that address, reconnect in Settings.
+Choose **Get started** on first launch or open **Settings → Connect WLED** later. Pick a controller discovered on your network (via Bonjour/mDNS), or enter a local IPv4 address or `.local` hostname. PixLlama checks the device on HTTP port 80 and saves its verified IP—if your router later assigns a new address, reconnect in Settings.
 
-For unattended setup, you can supply the controller’s base URL in the private file `.pixllama/controller-url` or set `WLED_URL` when starting PixLlama. Replace the example address with your own.
+For unattended setup, put the controller’s base URL in `.pixllama/controller-url` or set `WLED_URL` when starting PixLlama:
 
 ```sh
 WLED_URL=http://your-controller.local npm run dev
 ```
 
-A selection in Settings (including Disconnect) takes precedence over the startup address. An empty `WLED_URL` always forces preview only. Once connected, PixLlama uses the LED count reported by WLED. Applying designs requires one full-length, ungrouped segment without mirroring, offset, an external freeze or real-time input. Photo runs map onto that segment in wiring order.
+A selection in Settings (including **Disconnect**) takes precedence over the startup address. Setting `WLED_URL=""` always forces preview-only mode.
 
-| Control | What happens |
-| --- | --- |
-| **Apply to lights** | Turns on the lights and sends the current design once. |
-| **Live edit** | Sends the current design immediately and updates the lights as you edit. |
-| **Now playing** | Shows the RGB data from WLED Peek. Requires a full-resolution, one-dimensional feed. |
-| **Resume playlist** | Restarts a saved WLED playlist interrupted by an edit or manual pause. |
-| **[Playlists](docs/guide.md#build-a-playlist)** | Arrange effects, patterns and saved scenes. Scrub through a preview, import a WLED playlist or choose **Play on lights** to start server playback. |
-| **Stop & turn off** | Stops the current PixLlama playlist and switches off the lights. Natural completion leaves the last scene lit. |
-| **[Automation](docs/automation.md)** | Let a local HTTPS client start a saved playlist, check playback or stop a run. Includes a Home Assistant example. |
-| **Turn off** | Switches off the controller output. The pause icon on the photo only pauses the simulation. |
+**WLED requirements:** Once connected, PixLlama uses the LED count reported by WLED. Applying designs requires one full-length, ungrouped segment without mirroring, offset, an external freeze, or real-time input. Traced runs map onto that segment in wiring order.
+
+| Control                                         | What it does                                                                                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Apply to lights**                             | Turns on the lights and sends the current design once.                                                                                       |
+| **Live edit**                                   | Applies the current design immediately and updates the lights as you edit.                                                                   |
+| **Now playing**                                 | Streams live LED colors from WLED Peek onto your house photo. Requires a 1D strip.                                                           |
+| **Turn off**                                    | Switches off the controller output. (The pause icon on the photo only pauses the preview simulation.)                                        |
+| **[Playlists](docs/guide.md#build-a-playlist)** | Arrange effects, patterns, and saved scenes. Scrub a preview, import a WLED playlist, or choose **Play on lights** for server-side playback. |
+| **Stop & turn off**                             | Stops the active PixLlama playlist and turns off the lights. (When a playlist finishes on its own, the last scene stays lit.)                |
+| **Resume playlist**                             | Restarts a saved WLED playlist that was paused or interrupted by a manual edit.                                                              |
+| **[Automation](docs/automation.md)**            | Trigger saved playlists, check status, or stop playback from a local HTTPS client such as Home Assistant or Node-RED.                        |
 
 ## Use a phone over HTTPS
 
-Development mode listens only on this computer. For a phone, run a production build on a computer that stays awake. Configure a certificate trusted by your devices that covers both `localhost` and your local network name.
+Development mode (`npm run dev`) only listens on this computer. To use a phone or another device, run a production build on a machine that stays awake with an HTTPS certificate trusted by your devices that covers both `localhost` and your local network name.
 
 - With an existing trusted [mkcert](https://github.com/FiloSottile/mkcert) authority, run `npm run setup:https`. This writes local TLS files under `.pixllama/tls/` and leaves system trust settings alone.
-- With your own certificate, set `TLS_CERT` and `TLS_KEY` to the PEM certificate chain and private key paths. Set `STUDIO_HOST` to the matching network name without a scheme or port. An optional `TLS_ISSUER` can point to the public issuer certificate.
+- With your own certificate, set `TLS_CERT` and `TLS_KEY` to the PEM certificate chain and private key paths, and set `STUDIO_HOST` to the matching network name (without scheme or port). Optionally set `TLS_ISSUER` to the public issuer certificate.
 
 ```sh
 npm run build
 npm start
 ```
 
-On the host, open [https://localhost:4174](https://localhost:4174), select **Trusted devices** and create a single-use pairing code. Scan it on a phone connected to the same network. **Family** gets the editor, photo and scenes. **Guest** gets a temporary remote. See the [pairing guide](docs/guide.md#trusted-devices) for certificate setup and revocation.
+On the host, open [https://localhost:4174](https://localhost:4174), select **Trusted devices**, and create a single-use pairing code. Scan it on a phone on the same Wi-Fi network. **Family** gets full access to effects, patterns, playlists, Now playing, your photo, and saved scenes. **Guest** gets a temporary remote. See the [pairing guide](docs/guide.md#trusted-devices) for certificate setup and revocation.
 
-Keep both services on a trusted network. Anyone with browser access on the server can manage the studio through localhost. Pairing protects PixLlama access only. Direct access to WLED and the connection from the server to an HTTP controller remain separate.
+Keep PixLlama and WLED on a trusted local network. Anyone with local browser access on the host can manage PixLlama via `localhost`. Pairing protects PixLlama access only—direct access to WLED and HTTP traffic between the server and controller remain separate.
 
 ## Storage and privacy
 
-PixLlama stores your photo, layout, scenes and playlists in `.pixllama/studio.json`. Device records, controller settings and remembered patterns also stay in the data directory. Set `STUDIO_DATA_DIR` to move this data. New installations use `.pixllama/tls/` for HTTPS. Existing installations keep their original private folder for data and certificates. To rename it, stop the server and move the entire folder to `.pixllama/` before restarting. Keep any explicit directory and certificate settings in sync. Keep these directories private and use only one server per data directory.
+- **Data location:** PixLlama stores your photo, layout, scenes, and playlists in `.pixllama/studio.json`. Device records, controller settings, and remembered patterns stay in the same directory. Set `STUDIO_DATA_DIR` to move it.
+- **HTTPS certificates:** New installations store local TLS files in `.pixllama/tls/`.
+- **Legacy `.luma/` directory:** Existing installations continue using `.luma/` until migrated. To rename it, stop the server, move the entire `.luma/` folder to `.pixllama/`, keep any explicit directory or certificate settings in sync, and restart.
+- **Isolation:** Keep data directories private and run only one PixLlama server per data directory.
 
-The repository includes a generated sample image and screenshots taken with a simulated controller. When contributing, keep personal photos, local settings, credentials, backups and real controller exports out of commits. Review screenshots for identifying details.
+The repository includes a generated sample image and screenshots taken with a simulated controller. When contributing, keep personal photos, local settings, credentials, backups, and real controller exports out of commits, and review screenshots for identifying details.
 
 ## Development
 

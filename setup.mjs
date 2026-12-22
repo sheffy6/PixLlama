@@ -50,7 +50,7 @@ export async function localTarget(input, resolveHost = lookup) {
     }
   }
   if (!isIPv4(ip) || !privateIp(ip))
-    reject('Use a private IPv4 address or a .local name on HTTP port 80.')
+    reject('Enter a local IPv4 address (e.g. 192.168.1.50) or a .local hostname on HTTP port 80.')
   // Pin the checked address. No DNS lookups after validation, even for Peek.
   return 'http://' + ip
 }

@@ -82,12 +82,12 @@ export function createPeek({ controller, read, describe, observe }) {
             return
           }
           if (data[0] !== 76 || data[1] !== 1)
-            return stop(session, 'Now playing needs a one-dimensional WLED strip.', false)
+            return stop(session, 'Now playing only supports 1D LED strips (not 2D matrices).', false)
           const count = device.info.leds.count
           if (!Number.isInteger(count) || count < 1 || data.length !== 2 + 3 * count)
             return stop(
               session,
-              'WLED is not sending one color per LED. Check your strip length and Peek settings.',
+              'WLED isn’t sending one color per LED. Check your strip length and Peek settings.',
               false,
             )
           // No raw device data (MAC, Wi-Fi, etc.) is forwarded. The controller
@@ -112,7 +112,7 @@ export function createPeek({ controller, read, describe, observe }) {
         }
       })
     } catch {
-      stop(session, 'Cannot reach WLED.')
+      stop(session, 'Can’t reach WLED.')
     }
   }
 

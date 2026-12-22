@@ -99,13 +99,13 @@ export function Automation({ close }: { close: () => void }) {
       }}
     >
       <p>
-        Let Home Assistant or Node-RED list playlists, see what’s playing, start a saved playlist and
-        stop it with the lights off.
+        Let Home Assistant or Node-RED list playlists, check what’s playing, start a saved playlist, or
+        stop playback and turn the lights off.
       </p>
       {access && !url && (
         <div className="setup-device">
-          Start the production server with HTTPS and open its local network address. Your automation
-          system must trust its certificate. See the HTTPS setup in the README.
+          Run PixLlama over HTTPS and open it using its local network address. Your automation system
+          must trust its certificate. See the HTTPS setup in the README.
         </div>
       )}
       {access && url && (
@@ -135,7 +135,10 @@ export function Automation({ close }: { close: () => void }) {
                 Token active · Created {new Date(access.created).toLocaleDateString()}
               </p>
             ) : (
-              <p>Access is off. Anyone with a token on your network can control playlist playback.</p>
+              <p>
+                Automation is off. Creating a token lets any client with it on your network control
+                playlist playback.
+              </p>
             )}
           </div>
           {!access.id ? (
@@ -154,7 +157,7 @@ export function Automation({ close }: { close: () => void }) {
                   Cancel
                 </button>
                 <button className="outline" disabled={busy} onClick={() => change('revoke')}>
-                  Confirm revocation
+                  Revoke token
                 </button>
               </div>
             </div>
@@ -176,7 +179,9 @@ export function Automation({ close }: { close: () => void }) {
               playlist name.
             </p>
             <code>{'{"action":"start","name":"Winter"}'}</code>
-            <p>Save the returned playing.runId. Use it to stop only that run.</p>
+            <p>
+              Save the returned <code>playing.runId</code>. Use it to stop only that run.
+            </p>
             <code>{'{"action":"stop","runId":"YOUR_RUN_ID"}'}</code>
           </details>
         </>

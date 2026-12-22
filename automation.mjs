@@ -73,7 +73,8 @@ export async function control(player, lists = [], command, check) {
   )
     fail(400, 'Use start with a saved playlist id or name, or stop with an optional runId.')
   const matches = lists.filter((list) => (id !== undefined ? list.id === id : list.name === name))
-  if (!matches.length) fail(404, 'No saved PixLlama playlist matches.')
-  if (matches.length > 1) fail(409, 'Several playlists share that name. Use the playlist id.')
+  if (!matches.length) fail(404, 'No matching saved playlist found.')
+  if (matches.length > 1)
+    fail(409, 'Multiple playlists share that name. Start it by playlist ID instead.')
   await player.start(matches[0], undefined, check, true)
 }

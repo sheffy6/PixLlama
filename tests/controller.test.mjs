@@ -31,10 +31,10 @@ test('reject invalid settings and mismatched segment layouts', () => {
   }
   const d = data()
   d.state.seg.push({ ...d.state.seg[0], id: 2 })
-  assert.throws(() => nativeState(look, d), /one unfrozen/)
+  assert.throws(() => nativeState(look, d), /one full-length, ungrouped segment/)
   d.state.seg.pop()
   d.effects[80] = 'Unknown'
-  assert.throws(() => nativeState(look, d), /WLED build/)
+  assert.throws(() => nativeState(look, d), /WLED version/)
 })
 test('studio isolation, cross-device persistence, API checks and controlled apply', async (t) => {
   const f = await fixture()

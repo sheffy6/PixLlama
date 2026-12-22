@@ -9,26 +9,33 @@ Use Home Assistant, Node-RED or another local client to decide **when** to play.
 3. Choose **Create token** and save it in your automation system’s private credentials. PixLlama shows the token once and keeps only a digest. One token is active at a time. It remains valid until revoked. Revoke it separately when removing administrators or switching installations. Restoring a data backup can restore an older token digest.
 4. Send a GET request with the header `Authorization: Bearer YOUR_TOKEN`. Use the exact URL from Settings, with no query parameters. Browser cookies won’t authorize requests. The API accepts local HTTPS clients without an Origin header.
 
-Access starts disabled. The token can read playlist names, IDs and playback status and start or stop playback. It cannot edit designs, download the photo, manage devices or send arbitrary WLED commands. **Revoke token** blocks future requests and cancels future scenes of a run started by automation. It leaves the current output in place. A write already sent to WLED may finish.
+Automation access is off by default. The token can read playlist names, IDs, and playback status, and start or stop playback. It cannot edit designs, download your photo, manage devices, or send arbitrary WLED commands. **Revoke token** blocks future requests and cancels future scenes of a run started by automation, leaving the current output in place (a write already sent to WLED may finish).
 
 ## Control playback
 
-| Request to `/api/control` | Result |
-| --- | --- |
-| GET | Lists saved playlists and shows PixLlama playback status without contacting WLED. |
-| POST `{"action":"start","name":"Winter"}` | Starts a saved playlist with that exact, unique name. A calendar event title can supply the name. |
-| POST `{"action":"start","id":"PLAYLIST_ID"}` | Starts by the stable ID from GET. This still works after a rename. |
-| POST `{"action":"stop","runId":"RUN_ID"}` | Stops just the run returned by Start. Recommended for scheduled stops. |
-| POST `{"action":"stop"}` | Stops the active automation. Use a run ID to guard against delayed requests. Manual runs stay under studio control. |
+| Request to `/api/control`                    | Result                                                                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| GET                                          | Lists saved playlists and shows PixLlama playback status without contacting WLED.                                   |
+| POST `{"action":"start","name":"Winter"}`    | Starts a saved playlist with that exact, unique name. A calendar event title can supply the name.                   |
+| POST `{"action":"start","id":"PLAYLIST_ID"}` | Starts by the stable ID from GET. This still works after a rename.                                                  |
+| POST `{"action":"stop","runId":"RUN_ID"}`    | Stops just the run returned by Start. Recommended for scheduled stops.                                              |
+| POST `{"action":"stop"}`                     | Stops the active automation. Use a run ID to guard against delayed requests. Manual runs stay under studio control. |
 
-Send POST bodies as `application/json`. Every successful request includes playback status. Stop also returns `offConfirmed`. Only `true` confirms that WLED reported the lights off. During playback you might see
+Send POST bodies as `application/json`. Every successful request includes playback status. Stop also returns `offConfirmed`; only `true` confirms that WLED reported the lights off. During playback, the response looks like:
 
 ```json
 {
   "playing": {
-    "id": "PLAYLIST_ID", "name": "Winter", "runId": "RUN_ID",
-    "automated": true, "stopping": false,
-    "scene": "Snow", "index": 0, "total": 3, "cycle": 1, "repeats": 0
+    "id": "PLAYLIST_ID",
+    "name": "Winter",
+    "runId": "RUN_ID",
+    "automated": true,
+    "stopping": false,
+    "scene": "Snow",
+    "index": 0,
+    "total": 3,
+    "cycle": 1,
+    "repeats": 0
   },
   "error": null,
   "playlists": [{ "id": "PLAYLIST_ID", "name": "Winter" }]
@@ -48,12 +55,18 @@ The [RESTful Command integration](https://www.home-assistant.io/integrations/res
 1. Add the API URL and the full authorization header value to Home Assistant’s [secrets.yaml](https://www.home-assistant.io/docs/configuration/secrets/). Replace both placeholders and keep this file private.
 
    ```yaml
-   pixllama_url: "https://your-studio.local:4174/api/control"
-   pixllama_authorization: "Bearer YOUR_TOKEN"
+   pixllama_url: 'https://your-studio.local:4174/api/control'
+   pixllama_authorization: 'Bearer YOUR_TOKEN'
    ```
 
 2. Copy [pixllama-commands.yaml](pixllama-commands.yaml) next to `configuration.yaml`. Add `rest_command: !include pixllama-commands.yaml` or merge the entries into your existing `rest_command` section. Check configuration and restart Home Assistant when convenient.
 3. Call `rest_command.pixllama_status` first. Check for a 200 response and the saved playlist. If certificate validation fails, resolve trust on the client before continuing.
-4. For a live trial, copy [the manual script](pixllama-trial.yaml) into a new script’s YAML editor. Replace Winter with the exact name of a looping PixLlama playlist. **Running the script changes your lights.** It checks for idle playback, plays for 15 seconds and stops using the returned run ID. Keep Home Assistant running throughout the delay. If interrupted, use **Stop & turn off** in PixLlama.
+4. For a live trial, copy [the manual script](pixllama-trial.yaml) into a new script’s YAML editor. Replace `Winter` with the exact name of a looping PixLlama playlist. **Running the script changes your lights.** It checks for idle playback, plays for 15 seconds, and stops using the returned run ID. Keep Home Assistant running throughout the delay. If interrupted, use **Stop & turn off** in PixLlama.
 
-For a calendar pilot, send one matching event title as `playlist_name` to `rest_command.pixllama_start`. Keep the existing triggers and other titles unchanged. Route that title to only one playback system. Save the successful Start’s `playing.runId` with the event occurrence. At shutdown, pass that stored ID as `run_id` to `rest_command.pixllama_stop`. Never substitute a fresh ID from a status poll for a missing one. Check `offConfirmed`, handle timeouts, and retain any required independent power-off fallback. Roll back by restoring that title’s original action and revoking the token when no longer needed.
+### Calendar pilot tips
+
+1. Send one matching event title as `playlist_name` to `rest_command.pixllama_start`, keeping other triggers and titles unchanged. Route that title to only one playback system.
+2. Save `playing.runId` from the successful Start response with the event occurrence.
+3. At shutdown, pass that stored ID as `run_id` to `rest_command.pixllama_stop`. Never substitute a fresh ID from a status poll if the original is missing.
+4. Check `offConfirmed`, handle timeouts, and keep any independent power-off fallback you rely on.
+5. To roll back, restore the title’s original action and revoke the token when it’s no longer needed.

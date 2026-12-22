@@ -350,7 +350,7 @@ function App({ session }: { session: Session }) {
               onClick={() => switchTab('Effects')}
             >
               <LayoutGrid />
-              Studio
+              Effects
             </button>
             <button
               className={!watching && tab === 'Patterns' ? 'active' : ''}
@@ -392,10 +392,18 @@ function App({ session }: { session: Session }) {
               className="outline power"
               disabled={!controller || (!!sending && sending !== 'live')}
               title={
-                controller ? (powerOff ? 'Turn lights off' : 'Turn lights on') : 'Power unavailable'
+                controller
+                  ? powerOff
+                    ? 'Turn lights off'
+                    : 'Turn lights on'
+                  : 'Connect WLED to control power'
               }
               aria-label={
-                controller ? (powerOff ? 'Turn lights off' : 'Turn lights on') : 'Power unavailable'
+                controller
+                  ? powerOff
+                    ? 'Turn lights off'
+                    : 'Turn lights on'
+                  : 'Connect WLED to control power'
               }
               aria-busy={sending === 'power'}
               onClick={power}
@@ -492,7 +500,7 @@ function App({ session }: { session: Session }) {
                   <button
                     aria-pressed={!live}
                     onClick={previewOnly}
-                    title="Preview only, leave the lights as they are"
+                    title="Preview on screen without changing the lights"
                   >
                     Preview
                   </button>
@@ -502,9 +510,11 @@ function App({ session }: { session: Session }) {
                     disabled={!controller || !!showPlayer.status.id || (!live && !!sending)}
                     onClick={() => startLive(design)}
                     title={
-                      showPlayer.status.id
-                        ? 'Stop the playlist or apply a design to take over first'
-                        : 'Apply this design now and send edits directly to the lights'
+                      !controller
+                        ? 'Connect WLED to use Live edit'
+                        : showPlayer.status.id
+                          ? 'Stop the playlist or use Apply to lights first'
+                          : 'Apply this design now and send edits directly to the lights'
                     }
                   >
                     {sending === 'live' && live ? <LoaderCircle className="spin" /> : <Radio />}Live edit
@@ -513,7 +523,7 @@ function App({ session }: { session: Session }) {
                 <button
                   className="glass watch-choice"
                   onClick={watch}
-                  title="Watch the actual colors from WLED"
+                  title="Watch live LED output from WLED"
                 >
                   <AudioLines />
                   Now playing
@@ -676,7 +686,7 @@ function App({ session }: { session: Session }) {
               <div className="empty">
                 <Bookmark />
                 <h3>Save your first scene</h3>
-                <p>Keep the effect, colors and brightness together for next time.</p>
+                <p>Save an effect or pattern with its colors and brightness for next time.</p>
                 <button
                   className="outline"
                   onClick={() => {
@@ -684,7 +694,7 @@ function App({ session }: { session: Session }) {
                     show('save')
                   }}
                 >
-                  Save current scene
+                  Save current design
                 </button>
               </div>
             )}
@@ -742,7 +752,7 @@ function App({ session }: { session: Session }) {
           upload={dialog === 'photo'}
           commit={async (d) => {
             await update({ action: 'layout', layout: d })
-            toast('House layout saved')
+            toast('Layout saved')
           }}
         />
       )}
@@ -798,8 +808,8 @@ function App({ session }: { session: Session }) {
             }}
           >
             <p>
-              Save {patternActive ? 'this pattern' : effect.name} and its settings in the studio for use
-              on paired devices.
+              Save {patternActive ? 'this pattern' : effect.name} and its settings in PixLlama for use on
+              paired devices.
             </p>
             <label className="label">
               Scene name
@@ -829,7 +839,7 @@ function App({ session }: { session: Session }) {
       {dialog === 'delete' && (
         <Modal title="Delete scene?" close={close}>
           <p>
-            Remove “{studio.scenes.find((s) => s.id === deleting)?.name}” from the studio and paired
+            Delete “{studio.scenes.find((s) => s.id === deleting)?.name}” from PixLlama and paired
             devices?
           </p>
           {failure}
@@ -841,7 +851,7 @@ function App({ session }: { session: Session }) {
               onClick={() =>
                 submit(async () => {
                   await update({ action: 'delete', id: deleting })
-                  toast('Scene removed')
+                  toast('Scene deleted')
                 })
               }
             >

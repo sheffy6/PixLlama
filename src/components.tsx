@@ -183,7 +183,13 @@ export function Settings({
                       : 'Color ' + (i + 1)}
                   <input
                     type="color"
-                    aria-label={'Color ' + (i + 1)}
+                    aria-label={
+                      colorCount === 1
+                        ? 'Light color'
+                        : look.fx === 28
+                          ? ['Lead', 'Base', 'Tail'][i]
+                          : 'Color ' + (i + 1)
+                    }
                     value={color}
                     onChange={(e) => {
                       const next = [...look.colors]

@@ -109,7 +109,7 @@ export function trustedDevices(dataDir, now = Date.now) {
     const { role } = invite
     const token = credential()
     const next = active()
-    if (next.length >= 100) reject(409, 'Remove an old device first.')
+    if (next.length >= 100) reject(409, 'Device limit reached (100). Remove an old device first.')
     const device = {
       id: randomUUID(),
       name: name.trim(),
