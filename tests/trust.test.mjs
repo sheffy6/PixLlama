@@ -127,15 +127,25 @@ test('HTTPS separates the owner, family and guest. Revoke terminates active feed
   for (const secret of [cookie.split('=')[1], data.code]) assert.ok(!saved.includes(secret))
   assert.equal((await phone('studio', { cookie })).status, 200)
   assert.equal((await phone('session', { cookie })).body.role, 'family')
-  for (const path of ['devices', 'invite', 'revoke', 'cancel', 'issuer'])
+  for (const path of ['devices', 'invite', 'revoke', 'cancel', 'issuer', 'settings'])
     assert.equal((await phone(path, { cookie })).status, 403)
   assert.equal((await phone('invite', { cookie, data: { role: 'family' } })).status, 403)
   const invite2 = (await owner('invite', { role: 'guest' })).body
   const guestSession = await phone('pair', { data: { code: codeOf(invite2), name: 'Guest' } })
   const guest = (path, data) => phone(path, { cookie: guestSession.cookie.split(';')[0], data })
-  for (const path of ['studio', 'controller', 'playing', 'devices', 'issuer', 'revision'])
+  for (const path of [
+    'studio',
+    'controller',
+    'playing',
+    'devices',
+    'issuer',
+    'revision',
+    'settings',
+    'imports',
+    'show',
+  ])
     assert.equal((await guest(path)).status, 403)
-  for (const path of ['apply', 'revoke', 'studio', 'invite', 'playlist'])
+  for (const path of ['apply', 'revoke', 'studio', 'invite', 'playlist', 'settings', 'show'])
     assert.equal((await guest(path, {})).status, 403)
   assert.equal((await guest('remote/scene', { id: 'absent' })).status, 404)
   assert.equal(f.writes.length, 0)
@@ -182,6 +192,7 @@ test('only the server can enroll or revoke admins, who can manage family devices
   const manage = (path, data) => lan(path, { cookie, data })
   assert.equal((await manage('devices')).status, 200)
   assert.equal((await manage('studio')).status, 200)
+  assert.equal((await manage('settings')).status, 200)
   assert.equal((await manage('invite', { role: 'admin' })).status, 403)
   assert.equal((await manage('revoke', { id: admin.body.id })).status, 403)
   const family = (await manage('invite', { role: 'family' })).body

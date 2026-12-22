@@ -13,6 +13,7 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
   const active = useRef(false)
   const reading = useRef(false)
   const writing = useRef(false)
+  const retry = useRef(false)
   const version = useRef(0)
   const queued = useRef<Design | null>(null)
   const pendingOff = useRef(false)
@@ -41,28 +42,41 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     setLive(false)
   }, [])
 
-  const refresh = useCallback(async () => {
-    if (reading.current || writing.current) return
-    const ticket = version.current
-    reading.current = true
-    setChecking(true)
-    try {
-      const data = await api<Controller>('controller')
-      if (ticket !== version.current) return
-      if (!data.on || data.count !== device.current?.count || (data.playlist && !data.playlist.override))
+  const refresh = useCallback(
+    async function readController() {
+      if (reading.current || writing.current) {
+        retry.current = true
+        return
+      }
+      retry.current = false
+      const ticket = version.current
+      reading.current = true
+      setChecking(true)
+      try {
+        const data = await api<Controller>('controller')
+        if (ticket !== version.current) return
+        if (
+          !data.on ||
+          data.targetId !== device.current?.targetId ||
+          data.count !== device.current?.count ||
+          (data.playlist && !data.playlist.override)
+        )
+          stopLive()
+        update(data)
+        setOffline('')
+      } catch (e) {
+        if (ticket !== version.current) return
         stopLive()
-      update(data)
-      setOffline('')
-    } catch (e) {
-      if (ticket !== version.current) return
-      stopLive()
-      setOffline((e as Error).message)
-      update()
-    } finally {
-      setChecking(false)
-      reading.current = false
-    }
-  }, [stopLive])
+        setOffline((e as Error).message)
+        update()
+      } finally {
+        setChecking(false)
+        reading.current = false
+        if (retry.current) void readController()
+      }
+    },
+    [stopLive],
+  )
 
   useEffect(() => {
     const focus = () => {
@@ -116,15 +130,19 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     let failed = false
     try {
       if (action === 'pause' || action === 'resume') {
-        const data = await api<Controller>('playlist', { action, id: current.playlist?.id })
+        const data = await api<Controller>('playlist', {
+          action,
+          id: current.playlist?.id,
+          targetId: current.targetId,
+        })
         update(data)
         setOffline('')
         return
       }
       const state =
         action === 'power'
-          ? await api<Result>('power', { on })
-          : await api<Result>('apply', { look, count: current.count })
+          ? await api<Result>('power', { on, targetId: current.targetId })
+          : await api<Result>('apply', { look, count: current.count, targetId: current.targetId })
       update({
         ...current,
         on: state.on,
@@ -145,8 +163,10 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
       if (pendingOff.current) {
         pendingOff.current = false
         void send('power', undefined, false)
-      } else if (failed || action === 'power') refresh()
-      else pump()
+      } else {
+        if (failed || action === 'power' || retry.current) refresh()
+        pump()
+      }
     }
   }
   function power() {

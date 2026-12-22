@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import type { Block } from './model'
 
-export function reordered(blocks: Block[], from: number, to: number) {
+export function reordered<T>(blocks: T[], from: number, to: number) {
   const next = blocks.slice()
   next.splice(to, 0, ...next.splice(from, 1))
   return next
@@ -21,12 +20,12 @@ type Gesture = {
 
 type Drag = { from: number; to: number; left: number; width: number; shift: number; offset: number }
 
-export function useGroupDrag(
-  blocks: Block[],
+export function useGroupDrag<T>(
+  blocks: T[],
   selected: number,
   compact: boolean | undefined,
   move: (from: number, to: number) => void,
-  preview: (blocks: Block[] | null) => void,
+  preview: (blocks: T[] | null) => void,
 ) {
   const rail = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -54,6 +53,7 @@ export function useGroupDrag(
     const track = rail.current
     if (!track) return
     const current = track.children[selected] as HTMLElement
+    if (!current) return
     const right = current.offsetLeft + current.offsetWidth
     if (right > track.scrollLeft + track.clientWidth) track.scrollLeft = right - track.clientWidth
     else if (current.offsetLeft < track.scrollLeft) track.scrollLeft = current.offsetLeft

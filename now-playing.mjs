@@ -131,5 +131,11 @@ export function createPeek({ controller, read, describe, observe }) {
     })
     if (session.clients.size === 1) void connect(session)
   }
-  return { subscribe, beginRequest }
+  return {
+    subscribe,
+    beginRequest,
+    close() {
+      if (current) stop(current, 'Controller changed. Reconnect to view the new output.', false)
+    },
+  }
 }

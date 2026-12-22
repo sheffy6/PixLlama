@@ -28,7 +28,7 @@ function signature(d, seg = d.state.seg[0]) {
   ])
 }
 
-export async function lightOutput({ dataDir, wled, read, fetchPresets }) {
+export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPalettes }) {
   const lists = await playlists({ dataDir, fetchPresets })
   const file = resolve(dataDir, 'pixel-state.json')
   let manual = null
@@ -72,18 +72,40 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets }) {
     const playlist = lists.describe({ ...d, state: { ...d.state, pl: -1 } })
     return { ok: true, on: true, effect, reverse: !!seg.rev, ...(playlist && { playlist }) }
   }
-  async function apply(look, count, d) {
+  function runState(d, seg = d.state.seg[0]) {
+    return JSON.stringify([signature(d, seg), d.state.bri, seg.on, seg.frz, seg.bri])
+  }
+  async function apply(look, count, d, run) {
     if (d.info?.leds?.count !== count) reject('LED count changed. Refresh before applying.')
     if (look.blocks && repeatSize(look.blocks) > count)
       reject('Shorten the pattern so at least one full repeat fits on the lights.')
+    if (
+      run?.last &&
+      (!d.state.on ||
+        playing(d.state) ||
+        d.info.live ||
+        d.state.seg.length !== 1 ||
+        run.last !== runState(d))
+    ) {
+      reject('The lights changed outside this playlist. Playback stopped.')
+    }
     let command
     try {
-      command = nativeState(look, d, owns(d))
+      if (run && !run.last) {
+        // Fail before the first write if any later cue cannot be played.
+        for (const cue of run.list.cues) {
+          if (cue.look.blocks && repeatSize(cue.look.blocks) > count)
+            throw new Error('Shorten “' + cue.name + '” to fit the connected lights.')
+          nativeState(cue.look, d, owns(d), true)
+        }
+      }
+      command = nativeState(look, d, owns(d), !!run)
     } catch (e) {
       reject(e.message)
     }
     checkPlaylist(d)
     if (command) {
+      if (run) command.tt = Math.round(10 * run.list.cues[run.index].fade)
       const desired = command.seg[0]
       const result = await wled(command)
       stopped(d, result)
@@ -91,6 +113,7 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets }) {
       const seg = verify(result, command.bri, desired.id)
       if (seg.fx !== desired.fx || seg.pal !== desired.pal || seg.frz)
         reject('WLED did not confirm these settings. Check the controller.', 502)
+      if (run) run.last = runState({ ...d, state: result }, seg)
       await remember(null)
       return applied(d, d.effects[seg.fx], seg)
     }
@@ -134,6 +157,7 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets }) {
       }
     }
     await remember({ look, signature: signature(d, seg), count, off: false })
+    if (run) run.last = runState({ ...d, state: { ...d.state, bri } }, seg)
     return applied(d, 'Custom pattern', seg)
   }
   function controllable(d) {
@@ -205,6 +229,7 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets }) {
   }
   return {
     owns,
+    drain: () => tail,
     describePlaylist: lists.describe,
     observe,
     playlist: (action, id, check) => serialize(() => playlist(action, id, check)),
@@ -213,12 +238,23 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets }) {
       await observe(d)
       return d
     },
-    apply: (look, count, check) =>
+    apply: (look, count, check, run) =>
       serialize(async () => {
         check()
+        if (run && !run.last) {
+          const custom = run.list.cues.map((c) => c.look).filter((l) => l.swatches)
+          if (custom.length) {
+            const bank = await fetchPalettes(custom.map((l) => l.pal))
+            for (const l of custom) {
+              if (JSON.stringify(bank.get(l.pal)) !== JSON.stringify(l.swatches))
+                reject('A custom palette changed. Import the playlist from WLED again.')
+            }
+            check()
+          }
+        }
         const device = await read()
         check()
-        return apply(look, count, device)
+        return apply(look, count, device, run)
       }),
     power: (on, check) =>
       serialize(() => {

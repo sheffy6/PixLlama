@@ -6,9 +6,11 @@ import {
   Bookmark,
   Check,
   ChevronDown,
+  Settings as SettingsIcon,
   Heart,
   ImagePlus,
   LayoutGrid,
+  ListMusic,
   PanelsLeftRight,
   Maximize,
   Minimize,
@@ -18,15 +20,12 @@ import {
   Radio,
   Square,
   CircleAlert,
-  RefreshCw,
   Search,
   Send,
   SlidersHorizontal,
   Smartphone,
   Spline,
   Trash2,
-  Wifi,
-  WifiOff,
   X,
   LoaderCircle,
 } from 'lucide-react'
@@ -45,17 +44,29 @@ import {
   type Studio,
 } from './model'
 import { Brand, Modal, Palettes, Settings } from './components'
-import { Access, TrustedDevices, SignOut, type Session } from './Devices'
+import { Access, TrustedDevices, type Session } from './Devices'
+import { Setup, useFirstRun } from './Setup'
 import { Editor } from './Editor'
 import { Lights, Photo } from './Lights'
 import { useController } from './useController'
 import { PatternBuilder, starters } from './PatternBuilder'
 import { useNowPlaying } from './useNowPlaying'
 import { NowPlayingPanel, PlaylistBar } from './NowPlayingPanel'
+import { PlaylistBuilder } from './PlaylistBuilder'
+import { useShowPlayer, PlaybackBar } from './useShowPlayer'
 
 type Tab = 'Effects' | 'Controls' | 'Patterns' | 'My scenes'
 type Dialog =
-  'photo' | 'editor' | 'palette' | 'controller' | 'phone' | 'save' | 'delete' | 'expand' | null
+  | 'photo'
+  | 'editor'
+  | 'palette'
+  | 'controller'
+  | 'phone'
+  | 'save'
+  | 'delete'
+  | 'expand'
+  | 'playlists'
+  | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
 const previews = new Map(effects.map((e) => [e.id, defaults(e.id, 100)]))
 // Carry favorites and the selected run forward on the same browser origin.
@@ -72,6 +83,7 @@ function preference(key: string) {
 
 function App({ session }: { session: Session }) {
   const canManage = session.role === 'owner' || session.role === 'admin'
+  const onboarding = useFirstRun(canManage)
   const [look, setPreview] = useState<Look>(() => defaults(80))
   const [blocks, setBlocks] = useState(starters[0].blocks)
   const [dragPreview, setDragPreview] = useState<Block[] | null>(null)
@@ -81,6 +93,7 @@ function App({ session }: { session: Session }) {
   const design: Design = patternActive ? pattern : look
   const [studio, setStudio] = useState<Studio>({ layout: null, scenes: [], revision: 0 })
   const [access, setAccess] = useState('')
+  const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState<Tab>('Effects')
   const [watching, setWatching] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -109,6 +122,20 @@ function App({ session }: { session: Session }) {
     togglePlaylist,
     apply,
   } = useController(toast)
+  const showPlayer = useShowPlayer(controller, studio.revision, refresh, !!sending)
+  const openPlaylists = (
+    <button
+      disabled={!loaded}
+      onClick={() => {
+        previewOnly()
+        if (watching) backToPreview()
+        show('playlists')
+      }}
+    >
+      <ListMusic />
+      Playlists
+    </button>
+  )
   const player = useNowPlaying(watching, observe)
   const playlist = controller?.playlist && (
     <PlaylistBar
@@ -212,6 +239,7 @@ function App({ session }: { session: Session }) {
         if (editing.current) return
         projectVersion.current = value.revision
         setStudio(value)
+        setLoaded(true)
         setAccess('')
       } catch (e) {
         setAccess((e as Error).message)
@@ -335,13 +363,16 @@ function App({ session }: { session: Session }) {
               <Bookmark />
               My scenes
             </button>
+            {openPlaylists}
           </nav>
           <div className="spacer" />
           {phoneButton}
           <button
             className="device"
-            aria-label="Controller status"
+            aria-label="Settings"
+            title="Settings and controller status"
             onClick={() => {
+              previewOnly()
               show('controller')
               refresh()
             }}
@@ -351,7 +382,7 @@ function App({ session }: { session: Session }) {
               {controller ? 'WLED' : offline || access ? 'Offline' : 'Connecting'}
             </span>
             <span className="led-count">{controller ? '·  ' + count + ' LEDs' : ''}</span>
-            <ChevronDown />
+            <SettingsIcon />
           </button>
           <div className="row light-actions">
             <button
@@ -403,6 +434,9 @@ function App({ session }: { session: Session }) {
           </div>
         </div>
       </header>
+      <div className="shell">
+        <PlaybackBar player={showPlayer} />
+      </div>
       {!watching && playlist && <div className="shell playlist-wrap">{playlist}</div>}
       <main
         className={
@@ -524,6 +558,7 @@ function App({ session }: { session: Session }) {
               {t}
             </button>
           ))}
+          {openPlaylists}
         </nav>
         {patternActive ? (
           <PatternBuilder
@@ -704,60 +739,45 @@ function App({ session }: { session: Session }) {
           }}
         />
       )}
+      {dialog === 'playlists' && (
+        <PlaylistBuilder
+          studio={studio}
+          layout={layout}
+          controller={controller}
+          save={setStudio}
+          close={close}
+          player={showPlayer}
+          current={{ look: design, name: designName }}
+        />
+      )}
       {dialog === 'palette' && <Palettes look={look} close={close} choose={setLook} />}
       {dialog === 'phone' && <TrustedDevices close={close} session={session} />}
-      {dialog === 'controller' && (
-        <Modal title="Controller" close={close}>
-          <div className="row controller">
-            {controller ? <Wifi /> : <WifiOff />}
-            <div>
-              <strong>WLED controller</strong>
-              <p>{controller?.host || 'Disconnected'}</p>
-            </div>
-            <div className="spacer" />
-            {checking && <LoaderCircle className="spin" />}
-          </div>
-          {controller ? (
-            <dl>
-              {[
-                ['Firmware', 'WLED ' + controller.version],
-                [
-                  'Layout',
-                  count +
-                    ' LEDs · ' +
-                    controller.segments +
-                    ' segment' +
-                    (controller.segments !== 1 ? 's' : ''),
-                ],
-                ['On the lights', controller.on ? controller.effect : 'Off'],
-              ].map(([k, v]) => (
-                <div className="row between" key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p>{checking ? 'Checking connection…' : access || offline || 'Checking connection…'}</p>
-          )}
-          <p className="note">
-            Apply to lights turns on the lights with your preview. The power button keeps the last
-            effect.
-          </p>
-          <div className="row modal-actions">
-            <button className="outline" onClick={refresh} disabled={checking}>
-              <RefreshCw />
-              Refresh
-            </button>
-            {session.role !== 'owner' && <SignOut />}
-            {canManage && (
-              <button className="outline" onClick={() => show('phone')}>
-                <Smartphone />
-                Trusted devices
-              </button>
-            )}
-          </div>
-        </Modal>
+      {(onboarding.first || dialog === 'controller') && (
+        <Setup
+          first={onboarding.first}
+          session={session}
+          controller={controller}
+          checking={checking}
+          offline={offline}
+          layout={layout}
+          refresh={() => {
+            stopLive()
+            setWatching(false)
+            refresh()
+          }}
+          saveLayout={async (layout) => {
+            const next = await api<Studio>('studio', {
+              action: 'layout',
+              layout,
+              revision: studio.revision,
+            })
+            setStudio(next)
+          }}
+          close={() => {
+            onboarding.finish()
+            close()
+          }}
+        />
       )}
       {dialog === 'save' && (
         <Modal title="Save scene" close={close}>

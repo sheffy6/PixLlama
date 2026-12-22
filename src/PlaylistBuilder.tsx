@@ -1,0 +1,728 @@
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  FolderOpen,
+  GripVertical,
+  ListMusic,
+  Pause,
+  Play,
+  Plus,
+  Radio,
+  Save,
+  Trash2,
+} from 'lucide-react'
+import { Modal } from './components'
+import { Lights, Photo } from './Lights'
+import { starters } from './PatternBuilder'
+import { reordered, useGroupDrag } from './useGroupDrag'
+import { nativePattern } from './pattern.mjs'
+import {
+  api,
+  defaults,
+  effects,
+  type Studio,
+  type Controller,
+  type Design,
+  type Show,
+  type Cue,
+  type Layout,
+} from './model'
+import { PlaybackBar, type ShowPlayer } from './useShowPlayer'
+import './shows.css'
+
+type Entry = { name: string; look: Design }
+type Imported = { source: number; list: Show; skipped: string[]; notes: string[] }
+type Props = {
+  studio: Studio
+  controller?: Controller
+  layout: Layout
+  player: ShowPlayer
+  close: () => void
+  save: (next: Studio) => void
+  current: Entry
+}
+const empty: Show = { name: '', cues: [], repeats: 0 }
+const allEffects = effects.map((e) => ({ name: e.name, look: defaults(e.id) }))
+const patterns = starters.map((s) => ({ name: s.name, look: { blocks: s.blocks, bri: 80 } }))
+const total = (cues: Cue[], end = cues.length) =>
+  cues.slice(0, end).reduce((n, c) => n + Math.round(c.seconds * 10), 0) / 10
+const fmt = (s: number) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
+const pixels = (look: Design) => 'blocks' in look && nativePattern(look.blocks) === null
+const noPreview = () => {}
+const Mini = memo(function Mini({ look }: { look: Design }) {
+  return (
+    <span className="cue-art">
+      <Lights look={look} paused />
+    </span>
+  )
+})
+
+function Library({
+  scenes,
+  current,
+  add,
+  full,
+  back,
+}: {
+  scenes: Entry[]
+  current: Entry
+  add: (e: Entry) => void
+  full: boolean
+  back: () => void
+}) {
+  const [category, setCategory] = useState<'Scenes' | 'Effects' | 'Patterns'>(
+    scenes.length ? 'Scenes' : 'Effects',
+  )
+  const [query, setQuery] = useState('')
+  const entries = category === 'Effects' ? allEffects : category === 'Patterns' ? patterns : scenes
+  const filtered = entries.filter((s) => s.name.toLowerCase().includes(query.toLowerCase().trim()))
+  function choice(entry: Entry, i: number, label = entry.name) {
+    return (
+      <button key={i} aria-label={'Add ' + label} disabled={full} onClick={() => add(entry)}>
+        <Mini look={entry.look} />
+        <span>{label}</span>
+        <Plus />
+      </button>
+    )
+  }
+  return (
+    <div className="show-library">
+      <div className="row between">
+        <h3>Add a scene</h3>
+        <button className="compact-back" aria-label="Back to timeline" onClick={back}>
+          <ArrowLeft />
+          Timeline
+        </button>
+      </div>
+      <div className="row show-tabs">
+        {(['Scenes', 'Effects', 'Patterns'] as const).map((value) => (
+          <button
+            key={value}
+            aria-pressed={category === value}
+            onClick={() => {
+              setCategory(value)
+              setQuery('')
+            }}
+          >
+            {value}
+          </button>
+        ))}
+      </div>
+      {entries.length > 6 && (
+        <input
+          type="search"
+          placeholder="Search"
+          aria-label="Filter designs"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      <div className="show-choices">
+        {category === 'Scenes' && choice(current, -1, 'Current design')}
+        {filtered.map((entry, i) => choice(entry, i))}
+        {!filtered.length && (
+          <p>{entries.length ? 'No matches.' : 'Save a scene in the studio to see it here.'}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Keep typing independent from playback. An empty value while replacing a
+// number should never become a zero-length scene.
+function Timing({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+  onEdit,
+}: {
+  onEdit: () => void
+  label: string
+  value: number
+  min: number
+  max: number
+  onChange: (v: number) => void
+}) {
+  const [text, setText] = useState<string>()
+  function commit() {
+    const n = Number(text?.replace(',', '.'))
+    if (text?.trim() && Number.isFinite(n))
+      onChange(Math.max(min, Math.min(max, Math.round(n * 10) / 10)))
+    setText(undefined)
+  }
+  return (
+    <label>
+      {label}
+      <span>
+        <input
+          aria-label={label === 'Fade in' ? 'Fade in seconds' : 'Duration in seconds'}
+          type="text"
+          inputMode="decimal"
+          value={text ?? value}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => {
+            onEdit()
+            setText(e.target.value)
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+        />
+        <span className="timing-unit">s</span>
+      </span>
+    </label>
+  )
+}
+
+export function PlaylistBuilder({ studio, controller, layout, player, close, save, current }: Props) {
+  const saved = studio.playlists ?? []
+  const [list, setList] = useState<Show>(
+    () => saved.find((s) => s.id === player.status.id) ?? saved[0] ?? empty,
+  )
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [picker, setPicker] = useState(false)
+  const [imports, setImports] = useState<Imported[]>()
+  const [library, setLibrary] = useState(false)
+  const [time, setTime] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [pass, setPass] = useState(1)
+  const { cues } = list
+  const length = total(cues)
+  const editor = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (editor.current?.closest('dialog')) editor.current.closest('dialog')!.scrollTop = 0
+  }, [library, picker, player.status.id])
+  const position = cues.findIndex((_, i) => time < total(cues, i + 1))
+  const index = position < 0 ? Math.max(0, cues.length - 1) : position
+  const cue = cues[index]
+  const previous = cues[index - 1] ?? (pass > 1 ? cues.at(-1) : undefined)
+  const local = time - total(cues, index)
+  const fading = previous && cue && !pixels(cue.look) && local < cue.fade && (local > 0 || playing)
+  const full = cues.length >= 32
+  const running = !!player.status.id
+  const count = controller?.count ?? 300
+  const [prompt, setPrompt] = useState<{ message: string; action: string; accept: () => void }>()
+  function confirmDiscard(accept: () => void) {
+    if (dirty) setPrompt({ message: 'Discard unsaved playlist changes?', action: 'Discard', accept })
+    else accept()
+  }
+  function exit() {
+    if (busy) return
+    setPlaying(false)
+    if (prompt) setPrompt(undefined)
+    else if (library) setLibrary(false)
+    else if (picker) {
+      setPicker(false)
+      setError('')
+    } else confirmDiscard(close)
+  }
+  function load(next: Show, imported = false) {
+    setList(next)
+    setTime(0)
+    setPass(1)
+    setPlaying(false)
+    setDirty(imported)
+    setPicker(false)
+    setError('')
+    setNote(imported ? 'Imported copy · Save to keep it.' : '')
+  }
+  function edit(next: Partial<Show>) {
+    setDirty(true)
+    setNote('')
+    setError('')
+    setList((old) => ({ ...old, ...next }))
+  }
+  function seek(t: number) {
+    setPlaying(false)
+    setTime(t)
+    setPass(1)
+  }
+  function place(next: Cue[], i: number) {
+    seek(total(next, Math.min(i, Math.max(0, next.length - 1))))
+    edit({ cues: next })
+  }
+  function move(from: number, to: number) {
+    place(reordered(cues, from, to), to)
+  }
+  const drag = useGroupDrag(cues, index, library || picker, move, noPreview)
+  function add(e: Entry) {
+    if (full) return
+    place(
+      [...cues, { name: e.name, look: e.look, seconds: 10, fade: pixels(e.look) ? 0 : 1 }],
+      cues.length,
+    )
+    setLibrary(false)
+  }
+  function editTiming() {
+    setPlaying(false)
+    setDirty(true)
+    setNote('')
+  }
+  function timing(change: Partial<Cue>) {
+    const updated = { ...cue, ...change }
+    updated.fade = Math.min(updated.fade, updated.seconds)
+    place(
+      cues.map((c, i) => (index === i ? updated : c)),
+      index,
+    )
+  }
+  function toggle() {
+    if (!playing && time >= length) {
+      setTime(0)
+      setPass(1)
+    }
+    setPlaying(!playing)
+  }
+  useEffect(() => {
+    if (!playing || !length) return
+    const start = performance.now() - ((pass - 1) * length + time) * 1000
+    const timer = window.setInterval(() => {
+      const elapsed = (performance.now() - start) / 1000
+      if (list.repeats && elapsed >= length * list.repeats) {
+        setPlaying(false)
+        setTime(length)
+        return
+      }
+      setTime(elapsed % length)
+      setPass(Math.floor(elapsed / length) + 1)
+    }, 50)
+    return () => clearInterval(timer)
+  }, [playing, length, list.repeats])
+  async function write(remove = false) {
+    if (busy) return
+    setBusy(true)
+    setPlaying(false)
+    setError('')
+    try {
+      const next = await api<Studio>('studio', {
+        revision: studio.revision,
+        ...(remove ? { action: 'deletePlaylist', id: list.id } : { action: 'savePlaylist', list }),
+      })
+      save(next)
+      load(next.playlists?.[0] ?? empty)
+      setNote(remove ? 'Playlist deleted' : 'Playlist saved')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function readImports() {
+    setError('')
+    setBusy(true)
+    try {
+      setImports(await api<Imported[]>('imports'))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const photo = { layout, count, reverse: controller?.reverse, paused: true }
+  const active = running && player.status.id === list.id
+  const help = full
+    ? '32 scenes maximum'
+    : !controller
+      ? 'Preview only · Connect in Settings to play on lights.'
+      : running
+        ? 'Stop leaves the current scene on.'
+        : !list.name.trim() && cue
+          ? 'Name your playlist to save it.'
+          : dirty || !list.id
+            ? 'Save before playing on lights.'
+            : 'Playback continues when you close the app.'
+  return (
+    <Modal title="Playlists" kind={'shows' + (library ? ' adding' : '')} close={exit}>
+      {prompt && (
+        <div role="alertdialog" aria-label={prompt.message} className="show-confirm">
+          <h3>{prompt.message}</h3>
+          <div className="row">
+            <button className="outline" autoFocus onClick={() => setPrompt(undefined)}>
+              Cancel
+            </button>
+            <button
+              className="danger"
+              onClick={() => {
+                setPrompt(undefined)
+                prompt.accept()
+              }}
+            >
+              {prompt.action}
+            </button>
+          </div>
+        </div>
+      )}
+      <div inert={!!prompt} ref={editor}>
+        <PlaybackBar player={player} />
+        {picker ? (
+          <div className="show-picker">
+            <div className="row between">
+              <button
+                className="outline"
+                disabled={busy}
+                onClick={() => {
+                  setPicker(false)
+                  setError('')
+                }}
+              >
+                <ArrowLeft />
+                Timeline
+              </button>
+              <button className="outline" disabled={busy || !controller} onClick={readImports}>
+                <Download />
+                Import from WLED
+              </button>
+            </div>
+            {error && <p role="alert">{error}</p>}
+            {busy && <p>Reading WLED playlists…</p>}
+            {imports && (
+              <>
+                <h3>On WLED</h3>
+                <p>Open a copy to edit it here. Controller presets stay unchanged.</p>
+                {!imports.length && <p>No saved playlists found.</p>}
+                {imports.map(({ source, list: copy, skipped, notes }) => (
+                  <div key={source} className="import-entry">
+                    <button
+                      className="outline"
+                      disabled={busy || !copy.cues.length}
+                      onClick={() => confirmDiscard(() => load(copy, true))}
+                    >
+                      <Download />
+                      <span>{copy.name}</span>
+                      <small>{copy.cues.length} scenes</small>
+                    </button>
+                    {!!skipped.length && <p>Unsupported scenes skipped · {skipped.join(', ')}</p>}
+                    {!!notes.length && <p>{notes.join(' ')}</p>}
+                  </div>
+                ))}
+              </>
+            )}
+            <h3>Saved playlists</h3>
+            {!saved.length && <p>Your saved playlists will appear here.</p>}
+            {saved.map((s) => (
+              <button
+                key={s.id}
+                disabled={busy}
+                className="outline"
+                onClick={() => confirmDiscard(() => load(s))}
+              >
+                <Mini look={s.cues[0].look} />
+                <span>{s.name}</span>
+                <small>
+                  {s.cues.length} · {fmt(total(s.cues))}
+                </small>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="show-tools row">
+              <button
+                className="outline"
+                disabled={busy}
+                aria-label="Open or import playlists"
+                onClick={() => {
+                  setPlaying(false)
+                  setImports(undefined)
+                  setError('')
+                  setPicker(true)
+                }}
+              >
+                <FolderOpen />
+                Open or import
+              </button>
+              <button
+                className="outline"
+                disabled={busy}
+                aria-label="New playlist"
+                onClick={() => {
+                  setPlaying(false)
+                  confirmDiscard(() => load(empty))
+                }}
+              >
+                <Plus />
+                New
+              </button>
+              <div className="spacer" />
+              {list.id && (
+                <button
+                  className="icon"
+                  aria-label="Delete playlist"
+                  disabled={active || busy}
+                  onClick={() =>
+                    setPrompt({
+                      message: 'Delete “' + list.name + '”?',
+                      action: 'Delete playlist',
+                      accept: () => write(true),
+                    })
+                  }
+                >
+                  <Trash2 />
+                </button>
+              )}
+            </div>
+            <div className="show-grid" inert={busy}>
+              <div className="show-editor">
+                <div className="show-fields row">
+                  <input
+                    type="text"
+                    placeholder="Playlist name"
+                    aria-label="Playlist name"
+                    maxLength={50}
+                    value={list.name}
+                    onChange={(e) => edit({ name: e.target.value })}
+                  />
+                  <select
+                    aria-label="Repeat playlist"
+                    value={list.repeats}
+                    onChange={(e) => {
+                      seek(time)
+                      edit({ repeats: Number(e.target.value) })
+                    }}
+                  >
+                    {Array.from(new Set([1, 2, 3, 5, 10, 0, list.repeats])).map((n) => (
+                      <option key={n} value={n}>
+                        {n === 1 ? 'Play once' : n === 0 ? 'Loop' : 'Play ' + n + '×'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="show-screen">
+                  {fading && <Photo {...photo} look={previous.look} at={previous.seconds + local} />}
+                  <div className="show-layer" style={{ opacity: fading ? local / cue.fade : 1 }}>
+                    <Photo {...photo} look={cue?.look ?? current.look} at={local} />
+                  </div>
+                  <div className="show-label">
+                    <span>Preview</span>
+                    {cue && <strong>{cue.name}</strong>}
+                  </div>
+                </div>
+                <div className="row show-transport">
+                  <button
+                    className="icon"
+                    aria-label={playing ? 'Pause playlist preview' : 'Play playlist preview'}
+                    disabled={!cue}
+                    onClick={toggle}
+                  >
+                    {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+                  </button>
+                  <div className="show-scrubber">
+                    <div className="show-breaks" aria-hidden="true">
+                      {cues.map((c, i) => (
+                        <span key={i} style={{ flex: c.seconds }} />
+                      ))}
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Playlist position"
+                      value={time}
+                      disabled={!cue}
+                      max={length || 1}
+                      min={0}
+                      step={0.1}
+                      style={{ '--filled': (length ? (100 * time) / length : 0) + '%' } as CSSProperties}
+                      onChange={(e) => seek(Number(e.target.value))}
+                    />
+                  </div>
+                  <small>
+                    {fmt(time)} / {fmt(length)}
+                  </small>
+                </div>
+                <div className="row between show-heading">
+                  <h3>
+                    Timeline <small>{cues.length || ''}</small>
+                  </h3>
+                  <button
+                    className="outline compact-add"
+                    disabled={full}
+                    onClick={() => {
+                      setPlaying(false)
+                      setLibrary(true)
+                    }}
+                  >
+                    <Plus />
+                    Add scene
+                  </button>
+                  <small className="drag-hint">{cues.length > 1 ? 'Drag scenes to reorder' : ''}</small>
+                </div>
+                {!cue && (
+                  <div className="empty-timeline">
+                    <ListMusic />
+                    <p>Start with a scene, effect or pattern.</p>
+                  </div>
+                )}
+                <div ref={drag.rail} className={'cue-rail' + (drag.drag ? ' sorting' : '')}>
+                  {cues.map((c, i) => (
+                    <button
+                      key={i}
+                      onKeyDown={(e) => {
+                        if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                          e.preventDefault()
+                          const to = i + (e.key === 'ArrowLeft' ? -1 : 1)
+                          if (to >= 0 && to < cues.length) {
+                            move(i, to)
+                            ;(drag.rail.current?.children[to] as HTMLButtonElement)?.focus()
+                          }
+                        }
+                      }}
+                      aria-pressed={index === i}
+                      aria-label={'Scene ' + (i + 1) + ', ' + c.name}
+                      className={drag.drag?.from === i ? 'dragging' : ''}
+                      onPointerDown={(e) => {
+                        setPlaying(false)
+                        drag.start(e, i)
+                      }}
+                      onPointerMove={(e) => drag.update(e, false)}
+                      onPointerUp={(e) => drag.update(e, true)}
+                      onPointerCancel={drag.cancel}
+                      onLostPointerCapture={drag.cancel}
+                      style={{ transform: drag.transform(i) }}
+                      onClick={(e) => {
+                        if (e.detail && drag.ignoreClick.current) return
+                        seek(total(cues, i))
+                      }}
+                    >
+                      <span className="group-grip">
+                        <GripVertical />
+                      </span>
+                      <span>
+                        <Mini look={c.look} />
+                        <b>{c.name}</b>
+                        <small>
+                          {c.seconds}s{c.fade && !pixels(c.look) ? ' · ' + c.fade + 's fade' : ''}
+                        </small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {cue && (
+                  <>
+                    <div className="cue-edit row" onFocus={() => setPlaying(false)}>
+                      <div className="row cue-fields" key={index}>
+                        <Timing
+                          onEdit={editTiming}
+                          label="Duration"
+                          min={1}
+                          max={3600}
+                          value={cue.seconds}
+                          onChange={(seconds) => timing({ seconds })}
+                        />
+                        {!pixels(cue.look) && (
+                          <Timing
+                            onEdit={editTiming}
+                            label="Fade in"
+                            min={0}
+                            max={Math.min(30, cue.seconds)}
+                            value={cue.fade}
+                            onChange={(fade) => timing({ fade })}
+                          />
+                        )}
+                      </div>
+                      <div className="row cue-actions">
+                        <button
+                          className="icon"
+                          aria-label="Move scene earlier"
+                          disabled={!index}
+                          onClick={() => move(index, index - 1)}
+                        >
+                          <ArrowLeft />
+                        </button>
+                        <button
+                          className="icon"
+                          aria-label="Move scene later"
+                          disabled={index === cues.length - 1}
+                          onClick={() => move(index, index + 1)}
+                        >
+                          <ArrowRight />
+                        </button>
+                        <button
+                          className="icon"
+                          aria-label="Duplicate scene"
+                          disabled={full}
+                          onClick={() => {
+                            const next = [...cues]
+                            next.splice(index, 0, cue)
+                            place(next, index + 1)
+                          }}
+                        >
+                          <Copy />
+                        </button>
+                        <button
+                          className="icon"
+                          aria-label="Remove scene"
+                          onClick={() =>
+                            place(
+                              cues.filter((_, i) => i !== index),
+                              index,
+                            )
+                          }
+                        >
+                          <Trash2 />
+                        </button>
+                      </div>
+                    </div>
+                    {pixels(cue.look) && <small>Individual LED patterns switch instantly.</small>}
+                  </>
+                )}
+              </div>
+              <Library
+                scenes={studio.scenes}
+                current={current}
+                full={full}
+                add={add}
+                back={() => setLibrary(false)}
+              />
+            </div>
+            <div className="show-footer">
+              <div>
+                {error ? (
+                  <p role="alert">{error}</p>
+                ) : (
+                  <small role="status">
+                    {note && !running ? (
+                      <span>
+                        <Check />
+                        {note}
+                      </span>
+                    ) : (
+                      help
+                    )}
+                  </small>
+                )}
+              </div>
+              <button
+                className="outline"
+                disabled={!dirty || busy || !cue || !list.name.trim() || active}
+                onClick={() => write()}
+              >
+                <Save />
+                Save playlist
+              </button>
+              <button
+                className="primary"
+                disabled={!list.id || dirty || !controller || player.busy || busy || running}
+                onClick={() => {
+                  setPlaying(false)
+                  player.command(list.id)
+                }}
+              >
+                <Radio />
+                Play on lights
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}

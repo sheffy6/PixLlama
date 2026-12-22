@@ -35,23 +35,32 @@ export async function fixture({
   secure = false,
   playlist = false,
   ignoresFx = false,
+  setup = false,
 } = {}) {
   const writes = []
   const reads = []
   const device = data()
   const presets = {
     42: { n: 'Demo loop', playlist: { ps: [10, 11, 12], dur: [100, 150], repeat: 0 } },
-    10: { n: 'Ocean' },
-    11: { n: 'Sunset' },
-    12: { n: 'Ember' },
+    10: { n: 'Ocean', bri: 153, seg: [{ fx: 0, col: [[10, 69, 255]] }] },
+    11: { n: 'Sunset', bri: 204, seg: [{ fx: 80, pal: 13, sx: 150, ix: 128 }] },
+    12: { n: 'Ember', bri: 204, seg: [{ fx: 102, col: [[240, 112, 10]] }] },
   }
   if (playlist) {
     device.info.mac = 'private-test-mac'
     Object.assign(device.state, { pl: 42, ps: 10 })
     device.state.seg[0].bri = 255
   }
+  const swatches = {
+    199: [
+      [0, 17, 34, 51],
+      [255, 68, 85, 102],
+    ],
+  }
   const lamps = Array(300).fill(null)
   const fake = http.createServer(async (req, res) => {
+    if (req.url === '/json/palx?page=0') return res.end(JSON.stringify({ m: 1, p: {} }))
+    if (req.url === '/json/palx?page=1') return res.end(JSON.stringify({ m: 1, p: swatches }))
     if (req.url === '/presets.json') return res.end(JSON.stringify(presets))
     if (req.url === '/json' && req.method === 'GET') {
       reads.push(req.url)
@@ -156,7 +165,21 @@ export async function fixture({
       issuer: new X509Certificate(await readFile(cert)),
     }
   }
-  const studio = await createStudio({ dataDir, controller, tls })
+  const network = {
+    discover: async () => [{ name: 'Demo strip', address: 'demo.local' }],
+    async probe(address) {
+      if (![new URL(controller).host, 'demo.local'].includes(address))
+        throw Object.assign(new Error('No WLED response.'), { status: 502 })
+      const { details } = await import('../setup.mjs')
+      return { url: controller, info: details(device) }
+    },
+  }
+  const studio = await createStudio({
+    dataDir,
+    controller: setup ? undefined : controller,
+    tls,
+    network,
+  })
   const base = await listen(studio)
   const url = secure ? base.replace('http://127.0.0.1', 'https://localhost') : base
   return {
@@ -166,6 +189,7 @@ export async function fixture({
     writes,
     reads,
     lamps,
+    swatches,
     device,
     presets,
     controller,
