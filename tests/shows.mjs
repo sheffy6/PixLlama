@@ -20,7 +20,10 @@ async function exercise(engine, phone, touch = false) {
   const press = (el) => (phone ? el.tap() : el.click())
   const tap = (label, scope) => press(button(label, scope))
   const add = async (category, item) => {
-    if (phone) await tap('Add scene')
+    if (phone) {
+      await tap('Add scene')
+      await dialog.locator('.show-library').waitFor()
+    }
     await tap(category, dialog.locator('.show-library'))
     if (item === 'Rainbow') await shot('library')
     await tap('Add ' + item)
@@ -77,7 +80,12 @@ async function exercise(engine, phone, touch = false) {
       const finger = (type, point) =>
         input.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] })
       await finger('touchStart', a)
-      await finger('touchMove', b)
+      // Move across the grip in frames, just like the mouse path below.
+      // A single jump can register as a fling and suppress the next tap.
+      for (let step = 1; step <= 5; step++) {
+        await finger('touchMove', { x: a.x + ((b.x - a.x) * step) / 5, y: a.y })
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+      }
       await rail.locator('.dragging').waitFor()
       await finger('touchEnd')
     } else {
@@ -89,6 +97,8 @@ async function exercise(engine, phone, touch = false) {
     }
     await rail.locator('.dragging').waitFor({ state: 'hidden' })
     assert.deepEqual(await order(), ['Rainbow', 'Starlight'])
+    await button('Scene 2, Starlight').and(rail.locator('[aria-pressed=true]')).waitFor()
+    await rail.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
     await add('Patterns', 'Winter frost')
     await tap('Move scene earlier')
     assert.deepEqual(await order(), ['Rainbow', 'Winter frost', 'Starlight'])
