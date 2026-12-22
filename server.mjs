@@ -3,6 +3,7 @@ import { lookup } from 'node:dns/promises'
 import https from 'node:https'
 import { loadTransport, privateIp, oldBookmark, studioDirectory } from './transport.mjs'
 import { trustedDevices } from './trusted-devices.mjs'
+import { automationAccess, control, playback } from './automation.mjs'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { resolve, extname, sep } from 'node:path'
@@ -31,7 +32,8 @@ async function body(req, limit = 16384) {
   const parts = []
   let length = 0
   for await (const chunk of req) {
-    if ((length += chunk.length) > limit) fail(413, 'Photo too large. Choose a smaller image.')
+    if ((length += chunk.length) > limit)
+      fail(413, limit === 6200000 ? 'Photo too large. Choose a smaller image.' : 'Request too large.')
     parts.push(chunk)
   }
   try {
@@ -92,6 +94,7 @@ export async function createStudio({
   }
   controller = controller?.trim().replace(/\/+$/, '')
   const trust = trustedDevices(dataDir)
+  const automation = automationAccess(dataDir)
   const hosts = tls?.hosts ?? []
   const projectFile = resolve(dataDir, 'studio.json')
   let project,
@@ -277,7 +280,28 @@ export async function createStudio({
         secure && !dev && (local || privateIp(address)) && hosts.some((name) => authority(name) === host)
       if (!owner && !remote) fail(403, 'Open the studio locally or scan a pairing code.')
       const path = new URL(req.url, origin).pathname
+      if (path === '/api/control') {
+        // This is the only endpoint accepting an automation credential.
+        // Never infer permission from a local connection or a paired browser.
+        if (!remote || req.headers.origin || req.url !== path)
+          fail(403, 'Use the local HTTPS automation URL directly.')
+        const authorized = automation.authorize(req.headers.authorization)
+        const selected = active
+        const check = () => {
+          authorized()
+          if (selected !== active || changing) fail(409, 'The controller changed. Try again.')
+        }
+        if (req.method === 'POST') {
+          const command = await body(req, 1024)
+          check()
+          if (saving && command?.action === 'start') fail(409, 'The studio is saving. Try again.')
+          await control(selected.player, project.playlists, command, check)
+        } else if (req.method !== 'GET') fail(405, 'Use GET or POST.')
+        check()
+        return json(playback(selected.player, project.playlists))
+      }
       if (path.startsWith('/api/')) {
+        if (req.headers.authorization) fail(401, 'Use automation credentials only with /api/control.')
         // Accept the previous header for open tabs and existing local admin tools.
         const client = req.headers['x-pixllama'] ?? req.headers['x-luma']
         if ((req.headers.origin && req.headers.origin !== origin) || client !== 'studio')
@@ -306,6 +330,23 @@ export async function createStudio({
           if (data?.targetId && data.targetId !== selected.targetId)
             fail(409, 'The controller changed. Refresh and try again.')
           return data
+        }
+        if (path === '/api/automation') {
+          if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage automation.')
+          const urls =
+            secure && !dev ? hosts.map((name) => 'https://' + authority(name) + '/api/control') : []
+          if (get) return json({ ...automation.summary(), urls })
+          if (!urls.length) fail(403, 'Enable HTTPS before managing automation.')
+          if (post) {
+            const { action, id } = (await input(1024)) || {}
+            if (action === 'create') return json({ ...automation.create(), urls })
+            if (action === 'revoke') {
+              automation.revoke(id)
+              if (player.status().automated) player.stop()
+              return json({ ...automation.summary(), urls })
+            }
+          }
+          fail(400, 'Use create or revoke.')
         }
         if (path === '/api/settings') {
           if (!owner && device?.role !== 'admin')
@@ -415,12 +456,7 @@ export async function createStudio({
               player.dismiss()
               return json(player.status())
             }
-            if (action === 'stop') {
-              if (runId && player.status().runId && player.status().runId !== runId)
-                fail(409, 'Another playlist is now playing.')
-              player.stop()
-              return json(player.status())
-            }
+            if (action === 'stop') return json(await player.stopAndTurnOff(runId, check))
             if (action !== 'start' || targetId !== selected.targetId || !Number.isInteger(count))
               fail(400, 'Select a connected controller first.')
             const list = project.playlists?.find((s) => s.id === id)

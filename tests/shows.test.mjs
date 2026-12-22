@@ -184,5 +184,83 @@ test('paired clients cannot overwrite an active playlist or stop a newer session
   assert.equal((await f.api('show')).runId, second.runId)
   await f.api('apply', { look, count: 300 })
   assert.equal((await f.api('show')).id, undefined)
-  assert.equal(f.writes.length, 3)
+  assert.equal(f.writes.length, 4)
+  assert.deepEqual(
+    f.writes.map((w) => w.on),
+    [true, false, true, true],
+  )
+})
+
+test('Stop powers off a pixel playlist once, preserving the custom pattern for power on', async (t) => {
+  const f = await setup(t)
+  const { id } = (await f.save({ ...list, repeats: 0, cues: [{ ...cue, look: custom }] })).playlists[0]
+  const { runId } = await f.start(id)
+  const lamps = [...f.lamps]
+  await f.api('show', { action: 'stop', runId })
+  await f.api('show', { action: 'stop', runId })
+  assert.equal(f.device.state.on, false)
+  assert.equal(f.writes.filter((w) => w.on === false).length, 1)
+  await f.api('power', { on: true })
+  assert.deepEqual(f.lamps, lamps)
+  assert.equal(f.device.state.on, true)
+  assert.equal(f.device.state.seg[0].frz, true)
+})
+
+test('Stop never powers off a newer external look, a resumed WLED playlist or an idle studio', async (t) => {
+  const f = await setup(t, { playlist: true })
+  const { id } = (await f.save(list)).playlists[0]
+  for (const change of [() => (f.device.state.seg[0].fx = 0), () => (f.device.state.pl = 42)]) {
+    const { runId } = await f.start(id)
+    change()
+    const { error } = await f.api('show', { action: 'stop', runId }, 409)
+    assert.match(error, /outside/)
+    assert.equal((await f.api('show')).id, undefined)
+    await f.api('show', { action: 'stop', runId })
+    assert.equal(f.device.state.on, true)
+  }
+  assert.equal(f.writes.length, 2)
+})
+
+test('Stop is serialized behind an in-flight cue, even before the first reply', async (t) => {
+  const gate = Promise.withResolvers()
+  const sent = Promise.withResolvers()
+  const f = await setup(t, {
+    beforeWriteReply: async (n) => {
+      if (n === 1) {
+        sent.resolve()
+        await gate.promise
+      }
+    },
+  })
+  const { id } = (await f.save(list)).playlists[0]
+  const starting = f.start(id, 1, 409)
+  await sent.promise
+  const { runId } = await f.api('show')
+  const stopping = f.api('show', { action: 'stop', runId })
+  try {
+    for (let i = 0; i < 40; i++) {
+      if ((await f.api('show')).stopping) break
+      await delay(5)
+    }
+    assert.equal((await f.api('show')).stopping, true)
+    assert.equal(f.writes.length, 1)
+  } finally {
+    gate.resolve()
+  }
+  await Promise.all([starting, stopping])
+  assert.deepEqual(
+    f.writes.map((w) => w.on),
+    [true, false],
+  )
+})
+
+test('an unconfirmed power-off reports the failure and leaves no timer running', async (t) => {
+  const f = await setup(t, { ignoresOff: true })
+  const { id } = (await f.save(list)).playlists[0]
+  const { runId } = await f.start(id)
+  assert.match((await f.api('show', { action: 'stop', runId }, 502)).error, /power/)
+  await delay(1100)
+  assert.equal(f.writes.length, 2)
+  assert.equal(f.device.state.on, true)
+  assert.match((await f.api('show')).error, /power/)
 })

@@ -75,20 +75,22 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPale
   function runState(d, seg = d.state.seg[0]) {
     return JSON.stringify([signature(d, seg), d.state.bri, seg.on, seg.frz, seg.bri])
   }
+  function checkRun(d, run) {
+    if (
+      !run.last ||
+      !d.state.on ||
+      playing(d.state) ||
+      d.info.live ||
+      d.state.seg.length !== 1 ||
+      run.last !== runState(d)
+    )
+      reject('The lights changed outside this playlist. Playback stopped.')
+  }
   async function apply(look, count, d, run) {
     if (d.info?.leds?.count !== count) reject('LED count changed. Refresh before applying.')
     if (look.blocks && repeatSize(look.blocks) > count)
       reject('Shorten the pattern so at least one full repeat fits on the lights.')
-    if (
-      run?.last &&
-      (!d.state.on ||
-        playing(d.state) ||
-        d.info.live ||
-        d.state.seg.length !== 1 ||
-        run.last !== runState(d))
-    ) {
-      reject('The lights changed outside this playlist. Playback stopped.')
-    }
+    if (run?.last) checkRun(d, run)
     let command
     try {
       if (run && !run.last) {
@@ -254,7 +256,24 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPale
         }
         const device = await read()
         check()
-        return apply(look, count, device, run)
+        if (run) {
+          // Automation has no browser snapshot. Pin the count on its first
+          // serialized read and keep checking it throughout the playlist.
+          run.count ??= count ?? device.info?.leds?.count
+          if (!Number.isInteger(run.count) || run.count <= 0) reject('Check the LED count in WLED.')
+          run.started = true
+        }
+        return apply(look, run ? run.count : count, device, run)
+      }),
+    turnOffRun: (run, check) =>
+      serialize(async () => {
+        check()
+        // Read after all queued writes, even when an earlier status poll is still in flight.
+        const device = await wled()
+        check()
+        if (device.state.on === false) return
+        checkRun(device, run)
+        await power(false)
       }),
     power: (on, check) =>
       serialize(() => {

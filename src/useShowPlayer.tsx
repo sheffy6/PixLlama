@@ -13,6 +13,7 @@ export function useShowPlayer(
   const [failure, setFailure] = useState('')
   const serial = useRef(0)
   const pending = useRef(false)
+  const lastRun = useRef<string | undefined>(undefined)
   const poll = useCallback(async () => {
     if (pending.current || document.hidden) return
     const ticket = ++serial.current
@@ -34,8 +35,9 @@ export function useShowPlayer(
     }
   }, [status.id, controller?.targetId, sending, poll])
   useEffect(() => {
-    if (status.id) refresh()
-  }, [status.id, status.index, refresh])
+    if (status.runId || lastRun.current) refresh()
+    lastRun.current = status.runId
+  }, [status.runId, status.index, refresh])
   async function command(id?: string) {
     if (pending.current) return
     pending.current = true
@@ -50,9 +52,9 @@ export function useShowPlayer(
           : { action: status.id ? 'stop' : 'dismiss', runId: status.runId },
       )
       setStatus(result)
-      refresh()
     } catch (e) {
       setFailure((e as Error).message)
+      refresh()
     } finally {
       pending.current = false
       setBusy(false)
@@ -74,6 +76,7 @@ export function PlaybackBar({ player }: { player: ShowPlayer }) {
         {s.id && (
           <>
             <strong>{s.name}</strong>
+            {s.automated && <span>Started by automation</span>}
             <span>
               {(s.index ?? 0) + 1} of {s.total} · {s.scene}
               {s.repeats !== 1 ? ' · Pass ' + s.cycle : ''}
@@ -84,14 +87,14 @@ export function PlaybackBar({ player }: { player: ShowPlayer }) {
       </div>
       <button
         className={s.id ? 'outline' : 'icon'}
-        disabled={busy}
-        aria-label={s.id ? 'Stop playlist' : 'Dismiss playback error'}
+        disabled={busy || s.stopping}
+        aria-label={s.id ? 'Stop playlist and turn lights off' : 'Dismiss playback error'}
         onClick={() => command()}
       >
         {s.id ? (
           <>
             <Square fill="currentColor" />
-            Stop
+            {s.stopping ? 'Stopping…' : 'Stop & turn off'}
           </>
         ) : (
           <X />

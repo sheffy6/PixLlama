@@ -335,7 +335,7 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
     : !controller
       ? 'Preview only · Connect in Settings to play on lights.'
       : running
-        ? 'Stop leaves the current scene on.'
+        ? 'Stop turns the lights off.'
         : !list.name.trim() && cue
           ? 'Name your playlist to save it.'
           : dirty || !list.id

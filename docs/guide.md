@@ -15,7 +15,7 @@ Open **Settings** with the gear icon to see controller capabilities, change the 
 3. Tap corners in wiring order. Drag a handle to reposition it. Use **New run** for a gap without LEDs and **Undo** to reverse a step. Zoom in to trace tight corners. If the first lamp is at the other end, choose **Reverse** to flip the preview wiring order. Enter the approximate center-to-center spacing in inches to estimate the lit length, excluding gaps. Save the layout when finished.
 4. Pick an effect or open **Patterns**. On iPhone, use **Controls** to change effect settings. Pattern controls are below the light strip. Hearts mark browser-local favorites. **Save scene** stores the design and its brightness on the studio server for all paired devices.
 5. In **Preview**, edits stay on screen until you choose **Apply to lights**. Apply turns the segment on and sends the design once. To send edits as you make them, switch to **Live edit** over the house photo.
-6. Use **Turn off** or **Turn on** in the toolbar to switch power while keeping the controller’s last effect. The pause icon only pauses the simulation. Manual edits skip the fade and preserve WLED’s default transition. Use WLED’s own interface for schedules, firmware configuration and hardware settings.
+6. Use **Turn off** or **Turn on** in the toolbar to switch power while keeping the controller’s last effect. The pause icon only pauses the simulation. Manual edits skip the fade and preserve WLED’s default transition. Use WLED’s own interface for firmware configuration and hardware settings.
 
 ## Build a playlist
 
@@ -23,9 +23,13 @@ Open **Settings** with the gear icon to see controller capabilities, change the 
 2. Choose from saved scenes, effects and patterns. On iPhone tap **Add scene** to open the same library. **Scenes → Current design** adds the design you were editing. Each entry keeps its own copy, so deleting a scene later is safe.
 3. Drag a scene by its dotted handle to change the order. On a phone, swipe the cards to scroll. You can also select a card and use the arrows or press Alt and Left or Right. Set **Duration** from 1 to 3,600 seconds. **Fade in** uses part of that duration, up to 30 seconds. Individual LED patterns switch instantly.
 4. Press the play icon below the photo for a simulation. Drag the time slider to inspect a transition. The preview shows one pass on the timeline, with small ticks at scene boundaries. Editing, previewing, importing and saving leave the lights untouched.
-5. Choose **Save playlist** and then **Play on lights**. PixLlama checks each step before applying the first scene. Keep the server running. Playback continues when you close the browser or lock your phone. **Stop** leaves the current scene on. Use **Turn off** to turn off the lights. A finished playlist leaves the final scene on.
+5. Choose **Save playlist** and then **Play on lights**. PixLlama checks each step before applying the first scene. Keep the server running. Playback continues when you close the browser or lock your phone. **Stop & turn off** cancels the next step and switches off the lights. If another app has taken control, PixLlama leaves its output alone. When a playlist finishes naturally, the final scene stays on.
 
 A studio can hold 32 playlists with up to 32 scenes each. Stop an active playlist before editing the saved copy. Manual lighting commands take over immediately. Before the next step, PixLlama checks for a changed controller state, a new WLED playlist or a loss of access and stops if it detects a conflict. A server restart also ends playback. The last design may remain visible.
+
+### Automate playback
+
+Open **Settings → Automation** to connect a local client over HTTPS. The playback bar shows which scene is running and labels shows started by automation. See [Playlist automation](automation.md) for the commands and a short Home Assistant trial.
 
 ### Import from WLED
 

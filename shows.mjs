@@ -227,6 +227,8 @@ export function createPlayer(output) {
     const { list, index, cycle } = current
     return {
       runId: current.runId,
+      automated: current.automated,
+      stopping: !!current.stopping,
       id: list.id,
       name: list.name,
       scene: list.cues[index].name,
@@ -236,13 +238,46 @@ export function createPlayer(output) {
       repeats: list.repeats,
     }
   }
-  async function start(list, count, check) {
+  // Only an explicit Stop should switch off the lights. A handoff, a
+  // completed loop or a revoked session just cancels future cues.
+  async function stopAndTurnOff(runId, check) {
+    const run = current
+    if (!run) return status()
+    if (runId !== undefined && runId !== run.runId) fail('Another playlist is now playing.', 409)
+    check()
+    // A pending first read will fail its active() check before any write.
+    if (!run.started) {
+      stop()
+      return status()
+    }
+    clearTimeout(run.timer)
+    // A second Stop waits for the same WLED confirmation. Keep the run
+    // visible until then so observers don't refresh power state too early.
+    run.stopping ??= output.turnOffRun(run, () => {
+      if (current !== run) fail('Playback changed. Check the lights.', 409)
+      check()
+    })
+    try {
+      await run.stopping
+      if (run === current) stop()
+    } catch (e) {
+      if (run === current) {
+        stop()
+        error = e.status ? e.message : 'Playback stopped. Check power in WLED.'
+      }
+      throw e
+    }
+    return status()
+  }
+  async function start(list, count, check, automated = false) {
+    // A retried automation trigger is safe only after a confirmed first cue.
+    if (automated && current?.last && !current.stopping && current.list.id === list.id) return status()
     if (current) fail('Stop the current playlist before starting another.', 409)
     stop()
-    const run = { list, runId: randomUUID(), cycle: 1, index: 0 }
+    const run = { list, runId: randomUUID(), cycle: 1, index: 0, automated }
     current = run
     function active() {
-      if (run !== current) fail('Playback stopped.', 409)
+      if (run !== current || run.stopping) fail('Playback stopped.', 409)
       check()
     }
     async function step(first) {
@@ -254,7 +289,7 @@ export function createPlayer(output) {
         active()
         run.timer = setTimeout(
           () => {
-            if (current !== run) return
+            if (current !== run || run.stopping) return
             if (++run.index === list.cues.length) {
               if (list.repeats && run.cycle >= list.repeats) return stop()
               run.index = 0
@@ -266,7 +301,7 @@ export function createPlayer(output) {
         )
         run.timer.unref()
       } catch (e) {
-        if (current === run) {
+        if (current === run && !run.stopping) {
           stop()
           error = e.status ? e.message : 'Check the controller before restarting.'
         }
@@ -276,5 +311,5 @@ export function createPlayer(output) {
     await step(true)
     return status()
   }
-  return { start, stop, status, dismiss }
+  return { start, stop, stopAndTurnOff, status, dismiss }
 }

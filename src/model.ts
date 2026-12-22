@@ -32,6 +32,8 @@ export type Cue = { name: string; look: Design; seconds: number; fade: number }
 export type Show = { id?: string; name: string; repeats: number; cues: Cue[] }
 export type ShowStatus = {
   runId?: string
+  automated?: boolean
+  stopping?: boolean
   id?: string
   name?: string
   scene?: string

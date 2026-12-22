@@ -1,0 +1,59 @@
+# Playlist automation
+
+Use Home Assistant, Node-RED or another local client to decide **when** to play. PixLlama stores the playlists and times each scene. WLED runs the effects and receives pixel colors for custom patterns. Nothing is added to WLED’s preset or playlist storage.
+
+## Connect a client
+
+1. Run the [HTTPS server](../README.md#use-a-phone-over-https) and save a playlist in PixLlama. An imported WLED playlist becomes available here after you save the copy.
+2. As the owner or a paired administrator, open **Settings → Automation**. Copy the API URL. The client must trust the certificate for that address. Keep certificate verification on.
+3. Choose **Create token** and save it in your automation system’s private credentials. PixLlama shows the token once and keeps only a digest. One token is active at a time. It remains valid until revoked.
+4. Send a GET request with the header `Authorization: Bearer YOUR_TOKEN`. Use the exact URL from Settings, with no query parameters. Browser cookies won’t authorize requests. The API accepts local HTTPS clients without an Origin header.
+
+Access starts disabled. The token can read playlist names, IDs and playback status and start or stop playback. It cannot edit designs, download the photo, manage devices or send arbitrary WLED commands. **Revoke token** blocks future requests and cancels future scenes of a run started by automation. It leaves the current output in place. A write already sent to WLED may finish.
+
+## Control playback
+
+| Request to `/api/control` | Result |
+| --- | --- |
+| GET | Lists saved playlists and shows PixLlama playback status without contacting WLED. |
+| POST `{"action":"start","name":"Winter"}` | Starts a saved playlist with that exact, unique name. A calendar event title can supply the name. |
+| POST `{"action":"start","id":"PLAYLIST_ID"}` | Starts by the stable ID from GET. This still works after a rename. |
+| POST `{"action":"stop","runId":"RUN_ID"}` | Stops just the run returned by Start. Recommended for scheduled stops. |
+| POST `{"action":"stop"}` | Stops the current PixLlama playlist, including one started manually. |
+
+Send POST bodies as `application/json`. Every successful request returns the same shape. During playback you might see
+
+```json
+{
+  "playing": {
+    "id": "PLAYLIST_ID", "name": "Winter", "runId": "RUN_ID",
+    "automated": true, "stopping": false,
+    "scene": "Snow", "index": 0, "total": 3, "cycle": 1, "repeats": 0
+  },
+  "error": null,
+  "playlists": [{ "id": "PLAYLIST_ID", "name": "Winter" }]
+}
+```
+
+The scene index starts at zero. A repeat count of zero loops indefinitely. Retrying Start for a running playlist preserves its position and run ID. A different playlist requires an explicit Stop first. A stale run ID or an ambiguous name returns HTTP 409. Missing playlists return 404. Inspect the error message before retrying.
+
+Stop cancels upcoming scenes and asks WLED to turn off after checking the last confirmed output. If another app changed the lights, PixLlama stops advancing and reports the conflict. A controller failure can leave the lights on. Check **Now playing** or WLED if power-off was not confirmed.
+
+When idle, `playing` is `null`. Idle does not guarantee darkness. A completed playlist leaves the last scene on, a manual command takes over, and restarting PixLlama ends its timer. Stop while idle sends no command. Use a **Loop** playlist for a timed show and keep an independent power-off action if you require lights out even after a server outage.
+
+## Try one Home Assistant action
+
+The [RESTful Command integration](https://www.home-assistant.io/integrations/rest_command/) can call PixLlama directly. Start with a manual test while the controller is free and other schedules are idle.
+
+1. Add the API URL and the full authorization header value to Home Assistant’s [secrets.yaml](https://www.home-assistant.io/docs/configuration/secrets/). Replace both placeholders and keep this file private.
+
+   ```yaml
+   pixllama_url: "https://your-studio.local:4174/api/control"
+   pixllama_authorization: "Bearer YOUR_TOKEN"
+   ```
+
+2. Copy [pixllama-commands.yaml](pixllama-commands.yaml) next to `configuration.yaml`. Add `rest_command: !include pixllama-commands.yaml` or merge the entries into your existing `rest_command` section. Check configuration and restart Home Assistant when convenient.
+3. Call `rest_command.pixllama_status` first. Check for a 200 response and the saved playlist. If certificate validation fails, resolve trust on the client before continuing.
+4. For a live trial, copy [the manual script](pixllama-trial.yaml) into a new script’s YAML editor. Replace Winter with the exact name of a looping PixLlama playlist. **Running the script changes your lights.** It checks for idle playback, plays for 15 seconds and stops using the returned run ID. Keep Home Assistant running throughout the delay. If interrupted, use **Stop & turn off** in PixLlama.
+
+For a calendar pilot, send one matching event title as `playlist_name` to `rest_command.pixllama_start`. Keep the existing triggers and other titles unchanged. Route that title to only one playback system. At shutdown, check status and pass the intended automated run’s ID as `run_id` to `rest_command.pixllama_stop`. Retain any required power-off fallback. Roll back by restoring that title’s original action and revoking the token when no longer needed.

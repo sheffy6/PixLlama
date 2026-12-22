@@ -42,6 +42,8 @@ A selection in Settings (including Disconnect) takes precedence over the startup
 | **Now playing** | Shows the RGB data from WLED Peek. Requires a full-resolution, one-dimensional feed. |
 | **Resume playlist** | Restarts a saved WLED playlist interrupted by an edit or manual pause. |
 | **[Playlists](docs/guide.md#build-a-playlist)** | Arrange effects, patterns and saved scenes. Scrub through a preview, import a WLED playlist or choose **Play on lights** to start server playback. |
+| **Stop & turn off** | Stops the current PixLlama playlist and switches off the lights. Natural completion leaves the last scene lit. |
+| **[Automation](docs/automation.md)** | Let a local HTTPS client start a saved playlist, check playback or stop a run. Includes a Home Assistant example. |
 | **Turn off** | Switches off the controller output. The pause icon on the photo only pauses the simulation. |
 
 ## Use a phone over HTTPS

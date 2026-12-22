@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  Cable,
   Check,
   ChevronRight,
   House,
@@ -19,11 +20,13 @@ import { Modal } from './components'
 import { Photo } from './Lights'
 import { Editor } from './Editor'
 import { TrustedDevices, SignOut, type Session } from './Devices'
+import { Automation } from './Automation'
 import './setup.css'
 
 type Config = { needsSetup: boolean; host: string; forcedPreview: boolean }
 type Candidate = { address: string; name: string }
-type Step = 'welcome' | 'settings' | 'controller' | 'layout' | 'ready' | 'pair' | 'photo' | 'trace'
+type Step =
+  'welcome' | 'settings' | 'controller' | 'layout' | 'ready' | 'pair' | 'photo' | 'trace' | 'automation'
 const demo = defaults(80, 98)
 
 export function useFirstRun(enabled: boolean) {
@@ -184,6 +187,7 @@ export function Setup({
     else if (step === 'ready') go('layout')
     else go(config?.forcedPreview ? 'welcome' : 'controller')
   }
+  if (step === 'automation') return <Automation close={() => go('settings')} />
   if (step === 'pair')
     return <TrustedDevices session={session} close={() => go(wizard ? 'ready' : 'settings')} />
   if (step === 'photo' || step === 'trace')
@@ -318,6 +322,11 @@ export function Setup({
                 <button onClick={() => go('pair')}>
                   <Smartphone />
                   Trusted devices
+                  <ChevronRight />
+                </button>
+                <button onClick={() => go('automation')}>
+                  <Cable />
+                  Automation
                   <ChevronRight />
                 </button>
                 <button
