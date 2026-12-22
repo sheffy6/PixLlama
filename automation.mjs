@@ -62,8 +62,10 @@ export async function control(player, lists = [], command, check) {
   const { action, id, name, runId } = command || {}
   const only = (field) => Object.keys(command).every((k) => k === 'action' || k === field)
   if (action === 'stop' && only('runId') && (runId === undefined || typeof runId === 'string')) {
-    await player.stopAndTurnOff(runId, check)
-    return
+    const active = player.status()
+    if (active.id && !active.automated) fail(409, 'A manual playlist is playing. Stop it in PixLlama.')
+    const { offConfirmed } = await player.stopAndTurnOff(runId, check)
+    return { offConfirmed }
   }
   if (
     action !== 'start' ||

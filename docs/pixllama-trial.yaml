@@ -23,4 +23,4 @@ sequence:
     response_variable: stopped
   - condition: template
     value_template: >-
-      {{ stopped.status == 200 and stopped.content.playing is none and not stopped.content.error }}
+      {{ stopped.status == 200 and stopped.content.offConfirmed == true and stopped.content.playing is none and not stopped.content.error }}

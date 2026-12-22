@@ -88,9 +88,11 @@ test('calendar title or id starts the same server player, retries are safe, stop
   assert.equal(device.state.pl, -1)
   await command({ action: 'stop', runId: 'stale' }, 409)
   assert.equal(writes.length, 1)
-  assert.equal((await command({ action: 'stop', runId: playing.runId })).playing, null)
+  const stopped = await command({ action: 'stop', runId: playing.runId })
+  assert.equal(stopped.playing, null)
+  assert.equal(stopped.offConfirmed, true)
   assert.equal(device.state.on, false)
-  await command({ action: 'stop' })
+  assert.equal((await command({ action: 'stop' })).offConfirmed, false)
   assert.equal(writes.length, 2)
   assert.ok(writes.every((w) => w.ps === undefined && w.playlist === undefined))
   assert.deepEqual(presets, original)
@@ -159,3 +161,46 @@ test('revoking access during controller preflight prevents a pending automation 
   await start
   assert.equal(writes.length, 0)
 })
+
+test('a stale WLED action or queued Live edit cannot cancel automation, and manual runs stay manual', async (t) => {
+  const { owner, save, list, command, writes } = await setup(t)
+  const { id } = await save(list)
+  const { playing } = await command({ action: 'start', id })
+  await owner('playlist', { action: 'resume', id: 42 }, 409)
+  await owner('apply', { live: true, count: 300, look: list.cues[0].look }, 409)
+  assert.equal((await command()).playing.runId, playing.runId)
+  assert.equal(writes.length, 1)
+  await command({ action: 'stop', runId: playing.runId })
+  const { count, targetId } = await owner('controller')
+  const manual = await owner('show', { action: 'start', revision: 1, id, count, targetId })
+  await command({ action: 'start', id }, 409)
+  await command({ action: 'stop' }, 409)
+  await command({ action: 'stop', runId: manual.runId }, 409)
+  assert.equal((await command()).playing.runId, manual.runId)
+})
+
+for (const offset of [1, 2])
+  test('revocation after WLED request ' + offset + ' prevents remaining pixel writes', async (t) => {
+    const gate = Promise.withResolvers(),
+      waiting = Promise.withResolvers()
+    const { owner, save, list, key, command, writes } = await setup(t, {
+      beforeWriteReply: async (n) => {
+        if (n === offset) {
+          waiting.resolve()
+          await gate.promise
+        }
+      },
+    })
+    const look = { bri: 71, blocks: [1, 2, 3, 4].map((length) => ({ length, color: '#de3914' })) }
+    const { id } = await save({ ...list, cues: [{ ...list.cues[0], look }] })
+    const start = command({ action: 'start', id }, 409)
+    await waiting.promise
+    try {
+      await command({ action: 'start', id }, 409)
+      await owner('automation', { action: 'revoke', id: key.id })
+    } finally {
+      gate.resolve()
+    }
+    await start
+    assert.equal(writes.length, offset)
+  })

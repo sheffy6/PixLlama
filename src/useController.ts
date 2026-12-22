@@ -142,7 +142,12 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
       const state =
         action === 'power'
           ? await api<Result>('power', { on, targetId: current.targetId })
-          : await api<Result>('apply', { look, count: current.count, targetId: current.targetId })
+          : await api<Result>('apply', {
+              look,
+              count: current.count,
+              targetId: current.targetId,
+              live: action === 'live',
+            })
       update({
         ...current,
         on: state.on,

@@ -6,7 +6,7 @@ Use Home Assistant, Node-RED or another local client to decide **when** to play.
 
 1. Run the [HTTPS server](../README.md#use-a-phone-over-https) and save a playlist in PixLlama. An imported WLED playlist becomes available here after you save the copy.
 2. As the owner or a paired administrator, open **Settings → Automation**. Copy the API URL. The client must trust the certificate for that address. Keep certificate verification on.
-3. Choose **Create token** and save it in your automation system’s private credentials. PixLlama shows the token once and keeps only a digest. One token is active at a time. It remains valid until revoked.
+3. Choose **Create token** and save it in your automation system’s private credentials. PixLlama shows the token once and keeps only a digest. One token is active at a time. It remains valid until revoked. Revoke it separately when removing administrators or switching installations. Restoring a data backup can restore an older token digest.
 4. Send a GET request with the header `Authorization: Bearer YOUR_TOKEN`. Use the exact URL from Settings, with no query parameters. Browser cookies won’t authorize requests. The API accepts local HTTPS clients without an Origin header.
 
 Access starts disabled. The token can read playlist names, IDs and playback status and start or stop playback. It cannot edit designs, download the photo, manage devices or send arbitrary WLED commands. **Revoke token** blocks future requests and cancels future scenes of a run started by automation. It leaves the current output in place. A write already sent to WLED may finish.
@@ -19,9 +19,9 @@ Access starts disabled. The token can read playlist names, IDs and playback stat
 | POST `{"action":"start","name":"Winter"}` | Starts a saved playlist with that exact, unique name. A calendar event title can supply the name. |
 | POST `{"action":"start","id":"PLAYLIST_ID"}` | Starts by the stable ID from GET. This still works after a rename. |
 | POST `{"action":"stop","runId":"RUN_ID"}` | Stops just the run returned by Start. Recommended for scheduled stops. |
-| POST `{"action":"stop"}` | Stops the current PixLlama playlist, including one started manually. |
+| POST `{"action":"stop"}` | Stops the active automation. Use a run ID to guard against delayed requests. Manual runs stay under studio control. |
 
-Send POST bodies as `application/json`. Every successful request returns the same shape. During playback you might see
+Send POST bodies as `application/json`. Every successful request includes playback status. Stop also returns `offConfirmed`. Only `true` confirms that WLED reported the lights off. During playback you might see
 
 ```json
 {
@@ -35,9 +35,9 @@ Send POST bodies as `application/json`. Every successful request returns the sam
 }
 ```
 
-The scene index starts at zero. A repeat count of zero loops indefinitely. Retrying Start for a running playlist preserves its position and run ID. A different playlist requires an explicit Stop first. A stale run ID or an ambiguous name returns HTTP 409. Missing playlists return 404. Inspect the error message before retrying.
+The scene index starts at zero. A repeat count of zero loops indefinitely. Retrying Start for an automated playlist preserves its position and run ID. Automation cannot take over or stop a manually started PixLlama playlist. A different playlist requires an explicit Stop first. A stale run ID or an ambiguous name returns HTTP 409. Missing playlists return 404. Inspect the error message before retrying.
 
-Stop cancels upcoming scenes and asks WLED to turn off after checking the last confirmed output. If another app changed the lights, PixLlama stops advancing and reports the conflict. A controller failure can leave the lights on. Check **Now playing** or WLED if power-off was not confirmed.
+Stop cancels upcoming scenes and asks WLED to turn off after checking the last confirmed output. If PixLlama detects another app’s changes, it stops advancing and reports the conflict. WLED does not offer an atomic check and power change. Another app can still write between those operations. A controller failure can leave the lights on. Check **Now playing** or WLED if power-off was not confirmed.
 
 When idle, `playing` is `null`. Idle does not guarantee darkness. A completed playlist leaves the last scene on, a manual command takes over, and restarting PixLlama ends its timer. Stop while idle sends no command. Use a **Loop** playlist for a timed show and keep an independent power-off action if you require lights out even after a server outage.
 
@@ -56,4 +56,4 @@ The [RESTful Command integration](https://www.home-assistant.io/integrations/res
 3. Call `rest_command.pixllama_status` first. Check for a 200 response and the saved playlist. If certificate validation fails, resolve trust on the client before continuing.
 4. For a live trial, copy [the manual script](pixllama-trial.yaml) into a new script’s YAML editor. Replace Winter with the exact name of a looping PixLlama playlist. **Running the script changes your lights.** It checks for idle playback, plays for 15 seconds and stops using the returned run ID. Keep Home Assistant running throughout the delay. If interrupted, use **Stop & turn off** in PixLlama.
 
-For a calendar pilot, send one matching event title as `playlist_name` to `rest_command.pixllama_start`. Keep the existing triggers and other titles unchanged. Route that title to only one playback system. At shutdown, check status and pass the intended automated run’s ID as `run_id` to `rest_command.pixllama_stop`. Retain any required power-off fallback. Roll back by restoring that title’s original action and revoking the token when no longer needed.
+For a calendar pilot, send one matching event title as `playlist_name` to `rest_command.pixllama_start`. Keep the existing triggers and other titles unchanged. Route that title to only one playback system. Save the successful Start’s `playing.runId` with the event occurrence. At shutdown, pass that stored ID as `run_id` to `rest_command.pixllama_stop`. Never substitute a fresh ID from a status poll for a missing one. Check `offConfirmed`, handle timeouts, and retain any required independent power-off fallback. Roll back by restoring that title’s original action and revoking the token when no longer needed.

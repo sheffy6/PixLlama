@@ -242,13 +242,13 @@ export function createPlayer(output) {
   // completed loop or a revoked session just cancels future cues.
   async function stopAndTurnOff(runId, check) {
     const run = current
-    if (!run) return status()
+    if (!run) return { ...status(), offConfirmed: false }
     if (runId !== undefined && runId !== run.runId) fail('Another playlist is now playing.', 409)
     check()
     // A pending first read will fail its active() check before any write.
     if (!run.started) {
       stop()
-      return status()
+      return { ...status(), offConfirmed: false }
     }
     clearTimeout(run.timer)
     // A second Stop waits for the same WLED confirmation. Keep the run
@@ -263,15 +263,27 @@ export function createPlayer(output) {
     } catch (e) {
       if (run === current) {
         stop()
-        error = e.status ? e.message : 'Playback stopped. Check power in WLED.'
+        error =
+          e.status === 409
+            ? e.message
+            : 'Playlist stopped. Lights may still be on. Check Now playing or use Turn off.'
       }
+      if (e.status === 502)
+        fail('Playlist stopped. Power-off not confirmed. Check Now playing or use Turn off.', 502)
       throw e
     }
-    return status()
+    return { ...status(), offConfirmed: true }
   }
   async function start(list, count, check, automated = false) {
     // A retried automation trigger is safe only after a confirmed first cue.
-    if (automated && current?.last && !current.stopping && current.list.id === list.id) return status()
+    if (
+      automated &&
+      current?.automated &&
+      current.ready &&
+      !current.stopping &&
+      current.list.id === list.id
+    )
+      return status()
     if (current) fail('Stop the current playlist before starting another.', 409)
     stop()
     const run = { list, runId: randomUUID(), cycle: 1, index: 0, automated }
@@ -287,6 +299,7 @@ export function createPlayer(output) {
         const began = performance.now()
         await output.apply(cue.look, count, active, run)
         active()
+        run.ready = true
         run.timer = setTimeout(
           () => {
             if (current !== run || run.stopping) return

@@ -11,6 +11,14 @@ export function useShowPlayer(
   const [status, setStatus] = useState<ShowStatus>({})
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const [stale, setStale] = useState(false)
+  const misses = useRef(0)
+  useEffect(() => {
+    if (!feedback) return
+    const timer = window.setTimeout(() => setFeedback(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
   const serial = useRef(0)
   const pending = useRef(false)
   const lastRun = useRef<string | undefined>(undefined)
@@ -20,9 +28,11 @@ export function useShowPlayer(
     try {
       const data = await api<ShowStatus>('show')
       if (serial.current !== ticket) return
+      misses.current = 0
+      setStale(false)
       setStatus((old) => (JSON.stringify(old) === JSON.stringify(data) ? old : data))
     } catch {
-      // A network failure doesn't mean that playback stopped on the server.
+      if (serial.current === ticket && ++misses.current >= 2) setStale(true)
     }
   }, [])
   useEffect(() => {
@@ -35,6 +45,10 @@ export function useShowPlayer(
     }
   }, [status.id, controller?.targetId, sending, poll])
   useEffect(() => {
+    if (status.runId && status.runId !== lastRun.current) {
+      setFailure('')
+      setFeedback('')
+    }
     if (status.runId || lastRun.current) refresh()
     lastRun.current = status.runId
   }, [status.runId, status.index, refresh])
@@ -43,6 +57,7 @@ export function useShowPlayer(
     pending.current = true
     serial.current++
     setBusy(true)
+    setFeedback('')
     setFailure('')
     try {
       const result = await api<ShowStatus>(
@@ -51,9 +66,25 @@ export function useShowPlayer(
           ? { action: 'start', id, revision, count: controller?.count, targetId: controller?.targetId }
           : { action: status.id ? 'stop' : 'dismiss', runId: status.runId },
       )
+      if (result.offConfirmed !== undefined) {
+        setFeedback(
+          result.offConfirmed
+            ? 'Playlist stopped · Lights off'
+            : 'Playback ended · Check the lights in Now playing',
+        )
+        refresh()
+      }
+      setStale(false)
+      misses.current = 0
       setStatus(result)
     } catch (e) {
-      setFailure((e as Error).message)
+      setFailure(
+        e instanceof TypeError
+          ? !id && status.id
+            ? 'Couldn’t confirm Stop. Check the connection and light power.'
+            : 'Couldn’t confirm playback. Check the connection.'
+          : (e as Error).message,
+      )
       refresh()
     } finally {
       pending.current = false
@@ -61,14 +92,28 @@ export function useShowPlayer(
       void poll()
     }
   }
-  return { status, busy: busy || sending, failure, command }
+  return {
+    status,
+    busy: busy || sending,
+    stopping: busy && !!status.id,
+    failure,
+    feedback,
+    stale,
+    command,
+  }
 }
 export type ShowPlayer = ReturnType<typeof useShowPlayer>
 
 export function PlaybackBar({ player }: { player: ShowPlayer }) {
-  const { status: s, failure, busy, command } = player
-  const message = failure || s.error
-  if (!s.id && !message) return null
+  const { status: s, failure, busy, command, feedback } = player
+  const message =
+    failure || s.error || (s.id && player.stale && 'Reconnecting · Showing last known playback')
+  if (!s.id && !message)
+    return feedback ? (
+      <p className="show-feedback" role="status">
+        {feedback}
+      </p>
+    ) : null
   return (
     <div className="show-status row">
       <ListMusic />
@@ -94,7 +139,7 @@ export function PlaybackBar({ player }: { player: ShowPlayer }) {
         {s.id ? (
           <>
             <Square fill="currentColor" />
-            {s.stopping ? 'Stopping…' : 'Stop & turn off'}
+            {s.stopping || player.stopping ? 'Stopping…' : 'Stop & turn off'}
           </>
         ) : (
           <X />

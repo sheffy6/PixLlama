@@ -34,6 +34,7 @@ export type ShowStatus = {
   runId?: string
   automated?: boolean
   stopping?: boolean
+  offConfirmed?: boolean
   id?: string
   name?: string
   scene?: string

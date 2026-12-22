@@ -383,6 +383,11 @@ dialog.shows {
 .show-footer button {
   height: 45px;
 }
+.show-feedback {
+  margin: 10px 0;
+  color: #89e6c3;
+  font-size: 14px;
+}
 .show-status {
   background: #242237;
   border: 1px solid #4c4267;
@@ -394,6 +399,9 @@ dialog.shows {
   margin-top: 12px;
 }
 .shows .show-status {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   margin-bottom: 12px;
 }
 .show-status > svg {
@@ -617,11 +625,6 @@ dialog.shows {
   .shows .show-tools .icon {
     height: 42px;
   }
-  .show-status {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-  }
   .show-tabs button {
     height: 40px;
   }
@@ -768,5 +771,22 @@ dialog.shows {
   }
   .show-footer button svg.lucide {
     display: none;
+  }
+}
+@media (max-width: 450px) {
+  .show-status.row:has(.outline) {
+    display: grid;
+    grid-template-columns: min-content minmax(0, 1fr);
+    padding: 10px;
+    gap: 8px;
+  }
+  .show-status.row .outline {
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+  .show-status strong,
+  .show-status span {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

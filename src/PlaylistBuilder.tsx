@@ -689,7 +689,9 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
                   <p role="alert">{error}</p>
                 ) : (
                   <small role="status">
-                    {note && !running ? (
+                    {player.failure || player.status.error || player.feedback ? (
+                      ''
+                    ) : note && !running ? (
                       <span>
                         <Check />
                         {note}

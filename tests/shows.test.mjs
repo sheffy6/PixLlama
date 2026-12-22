@@ -258,9 +258,77 @@ test('an unconfirmed power-off reports the failure and leaves no timer running',
   const f = await setup(t, { ignoresOff: true })
   const { id } = (await f.save(list)).playlists[0]
   const { runId } = await f.start(id)
-  assert.match((await f.api('show', { action: 'stop', runId }, 502)).error, /power/)
+  assert.match((await f.api('show', { action: 'stop', runId }, 502)).error, /power/i)
   await delay(1100)
   assert.equal(f.writes.length, 2)
   assert.equal(f.device.state.on, true)
-  assert.match((await f.api('show')).error, /power/)
+  assert.match((await f.api('show')).error, /Lights may still be on/)
 })
+
+test('layout and effect changes outside a run prevent power-off', async (t) => {
+  const f = await setup(t)
+  const { id } = (await f.save(list)).playlists[0]
+  for (const [key, value] of Object.entries({
+    mi: true,
+    of: 1,
+    grp: 2,
+    spc: 4,
+    o1: true,
+    c1: 128,
+    cct: 81,
+  })) {
+    const { runId } = await f.start(id)
+    const seg = f.device.state.seg[0],
+      old = seg[key]
+    seg[key] = value
+    await f.api('show', { action: 'stop', runId }, 409)
+    assert.ok(f.device.state.on, key)
+    seg[key] = old
+  }
+})
+test('the first cue must confirm effect settings and RGB colors before claiming control', async (t) => {
+  let mismatch = true
+  const f = await setup(t, {
+    beforeWriteReply: async () => {
+      if (mismatch) f.device.state.seg[0].col[0] = [192, 0, 0]
+      else f.device.state.seg[0].sx = 0
+    },
+  })
+  const { id } = (await f.save(list)).playlists[0]
+  await f.start(id, 1, 502)
+  mismatch = false
+  await f.start(id, 1, 502)
+  await f.api('show', { action: 'stop' })
+  assert.ok(f.device.state.on)
+})
+for (const held of ['stop', 'poll'])
+  test('a delayed ' + held + ' cannot displace newer controller state', async (t) => {
+    const gate = Promise.withResolvers(),
+      waiting = Promise.withResolvers()
+    let hold = false
+    const f = await setup(t, {
+      beforeReadReply: async () => {
+        if (hold) {
+          hold = false
+          waiting.resolve()
+          await gate.promise
+        }
+      },
+    })
+    const { id } = (await f.save(list)).playlists[0]
+    const { runId } = await f.start(id)
+    const stop = (code) => f.api('show', { action: 'stop', runId }, code)
+    hold = true
+    const stale = held === 'poll' ? f.api('controller') : stop(409)
+    await waiting.promise
+    try {
+      if (held === 'poll') await stop(200)
+      else f.device.state.seg[0].fx = 0
+      const latest = await f.api('controller')
+      assert.equal(latest.on, held === 'stop')
+    } finally {
+      gate.resolve()
+    }
+    await stale
+    assert.equal(f.device.state.on, held === 'stop')
+  })

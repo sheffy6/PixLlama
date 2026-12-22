@@ -123,6 +123,9 @@ function App({ session }: { session: Session }) {
     apply,
   } = useController(toast)
   const showPlayer = useShowPlayer(controller, studio.revision, refresh, !!sending)
+  useEffect(() => {
+    if (showPlayer.status.runId) stopLive()
+  }, [showPlayer.status.runId, stopLive])
   const openPlaylists = (
     <button
       disabled={!loaded}
@@ -137,7 +140,7 @@ function App({ session }: { session: Session }) {
     </button>
   )
   const player = useNowPlaying(watching, observe)
-  const playlist = controller?.playlist && (
+  const playlist = !showPlayer.status.id && controller?.playlist && (
     <PlaylistBar
       device={controller}
       playlist={controller.playlist}
@@ -496,9 +499,13 @@ function App({ session }: { session: Session }) {
                   <button
                     className="live-choice"
                     aria-pressed={live}
-                    disabled={!controller || (!live && !!sending)}
+                    disabled={!controller || !!showPlayer.status.id || (!live && !!sending)}
                     onClick={() => startLive(design)}
-                    title="Apply this design now and send edits directly to the lights"
+                    title={
+                      showPlayer.status.id
+                        ? 'Stop the playlist or apply a design to take over first'
+                        : 'Apply this design now and send edits directly to the lights'
+                    }
                   >
                     {sending === 'live' && live ? <LoaderCircle className="spin" /> : <Radio />}Live edit
                   </button>

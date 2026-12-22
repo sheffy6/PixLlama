@@ -5,12 +5,24 @@ import { Modal } from './components'
 
 type Access = { id: string | null; urls: string[]; token?: string; created?: number }
 
-function CopyField({ label, value }: { label: string; value: string }) {
+function CopyField({
+  label,
+  value,
+  copied,
+  onCopy,
+}: {
+  label: string
+  value: string
+  copied: boolean
+  onCopy: (label: string) => void
+}) {
   const [state, setState] = useState('')
   async function copy() {
+    setState('')
+    onCopy('')
     try {
       await navigator.clipboard.writeText(value)
-      setState('Copied')
+      onCopy(label)
     } catch {
       setState('Select the text to copy it.')
     }
@@ -19,19 +31,30 @@ function CopyField({ label, value }: { label: string; value: string }) {
     <div className="automation-field">
       <div className="row between">
         <strong>{label}</strong>
-        <button className="quiet" aria-label={'Copy ' + label} onClick={copy}>
-          {state === 'Copied' ? <Check /> : <Copy />}
-          <span role="status">{state === 'Copied' ? 'Copied' : 'Copy'}</span>
+        <button
+          autoFocus={label === 'Token'}
+          className="quiet"
+          aria-label={'Copy ' + label}
+          onClick={copy}
+        >
+          {copied ? <Check /> : <Copy />}
+          <span role="status">{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
       <code>{value}</code>
-      {state && state !== 'Copied' && <p>{state}</p>}
+      {state && <p role="status">{state}</p>}
     </div>
   )
 }
 
 export function Automation({ close }: { close: () => void }) {
   const [access, setAccess] = useState<Access>()
+  const [copied, setCopied] = useState('')
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [copied])
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -54,6 +77,7 @@ export function Automation({ close }: { close: () => void }) {
     }
   }, [])
   async function change(action: 'create' | 'revoke') {
+    setCopied('')
     setBusy(true)
     setError('')
     try {
@@ -79,17 +103,25 @@ export function Automation({ close }: { close: () => void }) {
         stop it with the lights off.
       </p>
       {access && !url && (
-        <div className="setup-device">Open PixLlama over LAN HTTPS to enable automation.</div>
+        <div className="setup-device">
+          Start the production server with HTTPS and open its local network address. Your automation
+          system must trust its certificate. See the HTTPS setup in the README.
+        </div>
       )}
       {access && url && (
         <>
           <div className="setup-device">
-            <CopyField label="API URL" value={url} />
+            <CopyField label="API URL" value={url} copied={copied === 'API URL'} onCopy={setCopied} />
             {access.token ? (
               <>
-                <CopyField label="Token" value={access.token} />
+                <CopyField
+                  label="Token"
+                  value={access.token}
+                  copied={copied === 'Token'}
+                  onCopy={setCopied}
+                />
                 <p className="setup-warning">
-                  Save this token now. You won’t see it again after you leave.
+                  Paste and save this token before copying anything else. It’s shown only once.
                 </p>
                 <button
                   className="setup-wide outline"
@@ -140,11 +172,12 @@ export function Automation({ close }: { close: () => void }) {
               of the URL.
             </p>
             <p>
-              GET returns saved playlists and playback status. POST sends a JSON command. Use the exact
-              name of a saved playlist.
+              Try GET first to check access and list playlists. To start, POST JSON with the exact
+              playlist name.
             </p>
             <code>{'{"action":"start","name":"Winter"}'}</code>
-            <code>{'{"action":"stop"}'}</code>
+            <p>Save the returned playing.runId. Use it to stop only that run.</p>
+            <code>{'{"action":"stop","runId":"YOUR_RUN_ID"}'}</code>
           </details>
         </>
       )}

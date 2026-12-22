@@ -3,7 +3,7 @@ import { chromium, webkit, devices } from 'playwright'
 import { call, fixture } from './fixture.mjs'
 
 for (const engine of [chromium, webkit]) {
-  const f = await fixture({ secure: true })
+  const f = await fixture({ secure: true, playlist: true })
   const browser = await engine.launch()
   const phone = engine === webkit
   try {
@@ -62,12 +62,30 @@ for (const engine of [chromium, webkit]) {
         headers: { Authorization: 'Bearer ' + token },
         data,
       })
+    await click('Live edit')
+    await page.locator('.live-choice:not(:has(.spin))[aria-pressed=true]').waitFor()
     assert.equal((await send({ action: 'start', name: list.name })).status, 200)
     await page.getByText('Started by automation').waitFor()
+    assert.equal(await button('Resume playlist').count(), 0)
+    await page.locator('.live-choice[aria-pressed=false]:disabled').waitFor()
     const bar = page.locator('.show-status')
     assert.ok(await bar.evaluate((d) => d.scrollWidth <= d.clientWidth + 1))
     await page.screenshot({ path: '/tmp/automation-' + engine.name() + '-bar.png', scale: 'css' })
-    assert.equal((await send({ action: 'stop' })).status, 200)
+    if (!phone) {
+      await page.setViewportSize({ width: 1024, height: 600 })
+      await click('Playlists')
+      const dialog = page.locator('dialog.shows')
+      await dialog.locator('.show-footer').scrollIntoViewIfNeeded()
+      assert.ok(
+        await dialog
+          .locator('.show-status .outline')
+          .evaluate((el) => el.getBoundingClientRect().top >= 0),
+      )
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    }
+    const stopped = await send({ action: 'stop' })
+    assert.equal(stopped.status, 200)
+    assert.equal(stopped.body.offConfirmed, true)
     await button('Turn lights on').waitFor({ state: 'attached' })
     assert.equal(f.device.state.on, false)
     await open()

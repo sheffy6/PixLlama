@@ -141,7 +141,16 @@ export async function createStudio({
   const setup = await configuration(dataDir, controller, existing, network)
   async function target(controller) {
     const targetId = randomUUID()
+    // Pending polls describe the state at request time. Invalidate the shared
+    // poll after a write or notification so later callers cannot inherit it.
+    let reading,
+      version = 0
+    function invalidate() {
+      reading = undefined
+      version++
+    }
     async function wled(payload, presets = false, page) {
+      const before = version
       if (!controller) fail(503, 'Preview only. Connect a controller in Settings or set WLED_URL.')
       const reconcile = presets ? null : peek.beginRequest()
       try {
@@ -171,7 +180,8 @@ export async function createStudio({
         })
         if (!res.ok) throw new Error()
         const data = await res.json()
-        reconcile?.(data, !!payload)
+        if (payload) invalidate()
+        if (payload || version === before) reconcile?.(data, !!payload)
         return data
       } catch {
         fail(
@@ -182,13 +192,39 @@ export async function createStudio({
         )
       }
     }
-    let reading
-    const read = () => (reading ??= wled().finally(() => (reading = null)))
+    function read() {
+      if (!reading) {
+        const poll = wled()
+          .then((device) => {
+            if (reading === poll) invalidate()
+            return device
+          })
+          .finally(() => {
+            if (reading === poll) reading = undefined
+          })
+        reading = poll
+      }
+      return reading
+    }
+    // A separate snapshot for ownership checks. Retry if another observer
+    // saw a newer state while the request was in flight.
+    async function checkedRead() {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const before = version
+        const result = await wled()
+        if (version === before) {
+          invalidate()
+          return result
+        }
+      }
+      fail(409, 'The lights are changing. Check Now playing before retrying.')
+    }
     const fetchPalettes = (ids) => paletteBank(ids, (i) => wled(null, true, i))
     const output = await lightOutput({
       dataDir,
       wled,
       read,
+      checkedRead,
       fetchPresets: () => wled(null, true),
       fetchPalettes,
     })
@@ -221,7 +257,15 @@ export async function createStudio({
         playlist: output.describePlaylist(d, clock),
       }
     }
-    const peek = createPeek({ controller, read: output.status, describe, observe: output.observe })
+    const peek = createPeek({
+      controller,
+      read: output.status,
+      describe,
+      observe: (d) => {
+        invalidate()
+        return output.observe(d)
+      },
+    })
     return { output, read, describe, peek, wled, fetchPalettes, targetId, player: createPlayer(output) }
   }
   let active = await target(setup.initial)
@@ -295,7 +339,9 @@ export async function createStudio({
           const command = await body(req, 1024)
           check()
           if (saving && command?.action === 'start') fail(409, 'The studio is saving. Try again.')
-          await control(selected.player, project.playlists, command, check)
+          const result = await control(selected.player, project.playlists, command, check)
+          check()
+          return json({ ...playback(selected.player, project.playlists), ...result })
         } else if (req.method !== 'GET') fail(405, 'Use GET or POST.')
         check()
         return json(playback(selected.player, project.playlists))
@@ -467,7 +513,7 @@ export async function createStudio({
         }
         if (path === '/api/playlist' && post) {
           const { action, id } = (await input()) || {}
-          player.stop()
+          if (player.status().id) fail(409, 'Stop the PixLlama playlist before resuming WLED.')
           return json(describe(await output.playlist(action, id, check)))
         }
         if (path === '/api/playing' && get) {
@@ -475,8 +521,10 @@ export async function createStudio({
           return peek.subscribe(res)
         }
         if (path === '/api/apply' && req.method === 'POST') {
-          const { look, count } = (await input()) || {}
+          const { look, count, live } = (await input()) || {}
           if (!validLook(look)) fail(400, 'Invalid effect settings.')
+          if (live && player.status().id)
+            fail(409, 'A playlist is playing. Use Apply to lights to take over.')
           player.stop()
           return json(await output.apply(look, count, check))
         }
