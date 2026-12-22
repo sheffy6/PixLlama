@@ -191,3 +191,32 @@ header .device svg.lucide {
     height: 44px;
   }
 }
+.automation-field code,
+.automation-help > code {
+  display: block;
+  padding: 10px;
+  background: #161620;
+  border-radius: 8px;
+  color: #e5deff;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  user-select: all;
+  -webkit-user-select: all;
+  margin-bottom: 9px;
+}
+.automation-field .quiet {
+  margin: 0;
+  height: 44px;
+}
+.automation-help {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.automation-help summary {
+  cursor: pointer;
+  color: #c3b4ff;
+  padding: 12px 0;
+}
+.automation-help p {
+  margin-bottom: 10px;
+}

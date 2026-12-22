@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  Cable,
   Check,
   ChevronRight,
   House,
@@ -19,11 +20,13 @@ import { Modal } from './components'
 import { Photo } from './Lights'
 import { Editor } from './Editor'
 import { TrustedDevices, SignOut, type Session } from './Devices'
+import { Automation } from './Automation'
 import './setup.css'
 
 type Config = { needsSetup: boolean; host: string; forcedPreview: boolean }
 type Candidate = { address: string; name: string }
-type Step = 'welcome' | 'settings' | 'controller' | 'layout' | 'ready' | 'pair' | 'photo' | 'trace'
+type Step =
+  'welcome' | 'settings' | 'controller' | 'layout' | 'ready' | 'pair' | 'photo' | 'trace' | 'automation'
 const demo = defaults(80, 98)
 
 export function useFirstRun(enabled: boolean) {
@@ -43,7 +46,15 @@ export function useFirstRun(enabled: boolean) {
   return { first, finish: () => setFirst(false) }
 }
 
+const feedLabels = {
+  idle: 'Now playing idle',
+  connecting: 'Checking LED feed…',
+  live: 'Now playing connected',
+  unavailable: 'Now playing unavailable',
+}
+
 function Specs({ info }: { info: DeviceInfo }) {
+  const feed = info.peek ? (info.feedStatus ?? 'idle') : 'unavailable'
   return (
     <>
       <div className="setup-specs">
@@ -60,14 +71,13 @@ function Specs({ info }: { info: DeviceInfo }) {
           <strong>{info.segments}</strong>
         </div>
       </div>
-      <p className="spec-line">
-        {info.rgbw ? 'RGBW' : 'RGB'} · {info.effects} effects ·{' '}
-        {info.peek ? 'Live preview available' : 'Peek unavailable'}
+      <p className={feed === 'unavailable' ? 'setup-warning' : 'spec-line'}>
+        {info.rgbw ? 'RGBW' : 'RGB'} · {info.effects} effects · {feedLabels[feed]}
       </p>
       {info.frozen && (
         <p className="setup-warning">
-          WLED reports a frozen segment. If another app holds it, release it in WLED before applying a
-          design.
+          A segment is frozen in WLED. If another app is holding it, unfreeze it in WLED before applying
+          a design.
         </p>
       )}
       {!info.ready && (
@@ -184,6 +194,7 @@ export function Setup({
     else if (step === 'ready') go('layout')
     else go(config?.forcedPreview ? 'welcome' : 'controller')
   }
+  if (step === 'automation') return <Automation close={() => go('settings')} />
   if (step === 'pair')
     return <TrustedDevices session={session} close={() => go(wizard ? 'ready' : 'settings')} />
   if (step === 'photo' || step === 'trace')
@@ -205,7 +216,7 @@ export function Setup({
     settings: 'Settings',
     controller: 'Connect WLED',
     layout: 'Map your lights',
-    ready: 'Your studio is ready',
+    ready: 'You’re all set',
   }[step]
   const preview = step === 'welcome' || step === 'layout' || step === 'ready'
   const current = step === 'welcome' || sampleChoice ? sample : layout
@@ -270,15 +281,15 @@ export function Setup({
             {controller ? (
               <>
                 <Specs info={controller} />
-                <p>On the lights · {controller.on ? controller.effect : 'Off'}</p>
+                <p>Light output · {controller.on ? controller.effect : 'Off'}</p>
               </>
             ) : (
               <p>
                 {config?.host
                   ? offline || 'Checking controller…'
                   : config?.forcedPreview
-                    ? 'Preview is locked on this server.'
-                    : 'Use the editor with simulated lights or connect WLED.'}
+                    ? 'This server is set to preview-only mode.'
+                    : 'Preview with simulated lights, or connect a WLED controller.'}
               </p>
             )}
             {manage && config && !config.forcedPreview && (
@@ -305,7 +316,10 @@ export function Setup({
           <div className="setup-links">
             <button onClick={() => go('trace')}>
               <Spline />
-              Edit layout <small>{layout.paths.length} runs</small>
+              Edit layout{' '}
+              <small>
+                {layout.paths.length} {layout.paths.length === 1 ? 'run' : 'runs'}
+              </small>
               <ChevronRight />
             </button>
             <button onClick={() => go('photo')}>
@@ -318,6 +332,11 @@ export function Setup({
                 <button onClick={() => go('pair')}>
                   <Smartphone />
                   Trusted devices
+                  <ChevronRight />
+                </button>
+                <button onClick={() => go('automation')}>
+                  <Cable />
+                  Automation
                   <ChevronRight />
                 </button>
                 <button
@@ -339,7 +358,8 @@ export function Setup({
       {step === 'controller' && (
         <>
           <p>
-            Choose a controller on the studio’s network. Checking a connection only reads its status.
+            Choose a controller on the same network as PixLlama. Checking a controller only reads its
+            status.
           </p>
           <div className="setup-discovery">
             <div className="row between">
@@ -417,7 +437,7 @@ export function Setup({
           )}
           {wizard && (
             <button className="setup-wide quiet" disabled={busy} onClick={() => go('layout')}>
-              {config?.host ? 'Keep current controller' : 'Continue without lights'}
+              {config?.host ? 'Keep current controller' : 'Continue in preview mode'}
             </button>
           )}
         </>
@@ -430,11 +450,11 @@ export function Setup({
           </p>
           <button className="primary setup-wide" onClick={() => go('photo')}>
             <ImagePlus />
-            Upload a photo
+            Upload photo
           </button>
           <button className="outline setup-wide" onClick={() => go('trace')}>
             <Spline />
-            {layout.photo ? 'Edit current layout' : 'Try tracing the sample'}
+            {layout.photo ? 'Edit current layout' : 'Trace the sample house'}
           </button>
           <button
             className="setup-wide quiet"
@@ -451,15 +471,15 @@ export function Setup({
         <>
           <h3>{config?.host ? 'Connected to ' + config.host : 'Preview mode'}</h3>
           <p>
-            {count} LEDs · {layout.paths.length} runs. Pair another browser with a single-use QR code
-            over HTTPS, or do it later in Settings.
+            {count} LEDs · {layout.paths.length} {layout.paths.length === 1 ? 'run' : 'runs'}. Pair
+            another browser with a single-use QR code over HTTPS, or do it later in Settings.
           </p>
           <button className="outline setup-wide" onClick={() => go('pair')}>
             <Smartphone />
             Pair a device
           </button>
           <button className="primary setup-wide" disabled={busy} onClick={() => save('finish')}>
-            Open studio <ArrowRight />
+            Open PixLlama <ArrowRight />
           </button>
         </>
       )}

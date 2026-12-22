@@ -122,7 +122,7 @@ export const effects = [
     74,
     'Colortwinkles',
     'Twinkle',
-    'New points of color appear and fade at random across the roof.',
+    'New points of color appear and fade at random across the roofline.',
     13,
     'Spawn speed',
     52,
@@ -154,7 +154,7 @@ export const effects = [
     20,
     'Sparkle',
     'Twinkle',
-    'One light at a time pops out against a steady background.',
+    'Single lights flash at random against a steady background.',
     0,
     '',
     45,
@@ -176,18 +176,18 @@ export const effects = [
     37,
     'Chase 2',
     'Motion',
-    'Two colors chase each other along the strip in alternating groups.',
+    'Bands of two alternating colors move along the lights.',
     0,
     'Width',
     42,
     52,
-    ['#f13835', '#20bf72', '#ffd69b'],
+    ['#f13835', '#20bf72'],
   ],
   [
     11,
     'Scan Dual',
     'Motion',
-    'Two mirrored lights sweep back and forth from the edges.',
+    'Two mirrored beams sweep back and forth from each end.',
     0,
     'Width',
     35,
@@ -198,7 +198,7 @@ export const effects = [
     97,
     'Plasma',
     'Motion',
-    'Two waves collide and pull shifting bands of color across the roof.',
+    'Two waves collide and pull shifting bands of color across the roofline.',
     36,
     'Intensity',
     42,
@@ -219,7 +219,7 @@ export const effects = [
     101,
     'Pacifica',
     'Ambient',
-    'Layers of deep blue and turquoise rise and fall like ocean swells.',
+    'Layered waves of color rise and fall like ocean swells.',
     51,
     'Intensity',
     42,
@@ -229,7 +229,7 @@ export const effects = [
     65,
     'Palette',
     'Motion',
-    'Scroll a continuous gradient of palette colors around the house.',
+    'A continuous gradient of palette colors scrolls along the lights.',
     50,
     'Scale',
     28,
@@ -247,6 +247,14 @@ export const effects = [
   colors,
 }))
 
+// Chase 2 uses WLED's byte-valued Speed and Width controls. Each step moves
+// the bands forward one LED. The third color in older scenes is unused.
+export function chase2ColorIndex(led, seconds, speed, intensity) {
+  const width = 1 + Math.floor(intensity / 16)
+  const step = Math.floor((seconds * 1000) / (305 - speed))
+  return Math.floor((led - step) / width) & 1
+}
+
 // Representative colors from the controller's built-in palette previews.
 export const palettes = [
   [52, 'C9 2', 'Holiday lights', 'ff1527 ffac24 08ca53 2971ff ff660f'],
@@ -262,7 +270,7 @@ export const palettes = [
   [35, 'Fire', 'Fire', '630402 cc2205 ff6906 ffab0a ffe645 ffffe3'],
   [49, 'Sakura', 'Sakura', 'ec1608 ff552f ee2255 ff6f92 f5061a'],
   [20, 'Pastel', 'Pastel', '529cde 73d7af cdf689 ffee68 f78394'],
-  [2, '* Color 1', 'Warm white', 'ffd498'],
+  [2, '* Color 1', 'Single color', 'ffd498'],
   [5, '* Colors Only', 'Custom colors', 'ff1427 fff3d8 0cc35b'],
 ].map(([id, name, label, hex]) => ({
   id,
@@ -320,7 +328,7 @@ export function nativeState(d, device, ownPixels = false, allowCustom = false) {
     device.info.live
   )
     throw new Error(
-      'Use one unfrozen, ungrouped segment covering all lights. Exit real-time input or unfreeze the segment in WLED first.',
+      'WLED must use one full-length, ungrouped segment that isn’t frozen or receiving real-time input.',
     )
   const byte = (pct) => Math.round((pct * 255) / 100)
   const blocks = d.blocks
@@ -332,7 +340,7 @@ export function nativeState(d, device, ownPixels = false, allowCustom = false) {
     device.effects[fx] !== name ||
     (pal && !d.swatches && device.palettes[pal] !== palettes.find((p) => p.id === pal).name)
   )
-    throw new Error('This WLED build does not have the expected effect or palette.')
+    throw new Error('This WLED version doesn’t include the selected effect or palette.')
   const colors = blocks ? [0, 1, 2].map((i) => blocks[i]?.color ?? '#000000') : d.colors
   const col = colors.map((v) =>
     v

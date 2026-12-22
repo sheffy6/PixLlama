@@ -1,0 +1,29 @@
+# Home Assistant configuration.yaml
+# rest_command: !include pixllama-commands.yaml
+# If rest_command already exists, merge these entries under that key.
+pixllama_status:
+  url: !secret pixllama_url
+  method: get
+  headers:
+    Authorization: !secret pixllama_authorization
+  verify_ssl: true
+
+pixllama_start:
+  url: !secret pixllama_url
+  method: post
+  headers:
+    Authorization: !secret pixllama_authorization
+  content_type: application/json
+  payload: >-
+    {{ {"action": "start", "name": playlist_name} | tojson }}
+  verify_ssl: true
+
+pixllama_stop:
+  url: !secret pixllama_url
+  method: post
+  headers:
+    Authorization: !secret pixllama_authorization
+  content_type: application/json
+  payload: >-
+    {{ {"action": "stop", "runId": run_id} | tojson }}
+  verify_ssl: true

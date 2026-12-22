@@ -1,50 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { request } from 'node:https'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fixture } from './fixture.mjs'
+import { call, fixture } from './fixture.mjs'
 import { trustedDevices } from '../trusted-devices.mjs'
 
 const codeOf = (invite) => new URLSearchParams(new URL(invite.urls[0]).hash.slice(1)).get('pair')
-function call(f, host, path, { data, cookie, headers } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = request(
-      {
-        hostname: host,
-        ...(headers?.Host && { servername: 'localhost' }),
-        port: new URL(f.url).port,
-        family: 4,
-        ca: f.ca,
-        agent: false,
-        path: '/api/' + path,
-        method: data ? 'POST' : 'GET',
-        timeout: 5000,
-        headers: {
-          'X-PixLlama': 'studio',
-          'Content-Type': 'application/json',
-          ...(cookie && { Cookie: cookie }),
-          ...headers,
-        },
-      },
-      (res) => {
-        if (path === 'playing' && res.statusCode === 200) return resolve(res)
-        const parts = []
-        res.on('data', (chunk) => parts.push(chunk))
-        res.on('end', () => {
-          const bytes = Buffer.concat(parts)
-          const cookie = res.headers['set-cookie']?.[0]
-          const body = res.headers['content-type'] === 'application/json' ? JSON.parse(bytes) : bytes
-          resolve({ status: res.statusCode, body, cookie })
-        })
-      },
-    )
-    req.on('error', reject)
-    req.on('timeout', () => req.destroy(new Error('Request timeout')))
-    req.end(JSON.stringify(data))
-  })
-}
 test('one-use invitations expire, cancel and replace. Sessions survive restarts until expiry or removal', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'studio-access-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -127,8 +89,9 @@ test('HTTPS separates the owner, family and guest. Revoke terminates active feed
   for (const secret of [cookie.split('=')[1], data.code]) assert.ok(!saved.includes(secret))
   assert.equal((await phone('studio', { cookie })).status, 200)
   assert.equal((await phone('session', { cookie })).body.role, 'family')
-  for (const path of ['devices', 'invite', 'revoke', 'cancel', 'issuer', 'settings'])
+  for (const path of ['devices', 'invite', 'revoke', 'cancel', 'issuer', 'settings', 'automation'])
     assert.equal((await phone(path, { cookie })).status, 403)
+  assert.equal((await phone('automation', { cookie, data: { action: 'create' } })).status, 403)
   assert.equal((await phone('invite', { cookie, data: { role: 'family' } })).status, 403)
   const invite2 = (await owner('invite', { role: 'guest' })).body
   const guestSession = await phone('pair', { data: { code: codeOf(invite2), name: 'Guest' } })
@@ -141,11 +104,21 @@ test('HTTPS separates the owner, family and guest. Revoke terminates active feed
     'issuer',
     'revision',
     'settings',
+    'automation',
     'imports',
     'show',
   ])
     assert.equal((await guest(path)).status, 403)
-  for (const path of ['apply', 'revoke', 'studio', 'invite', 'playlist', 'settings', 'show'])
+  for (const path of [
+    'apply',
+    'revoke',
+    'studio',
+    'invite',
+    'playlist',
+    'settings',
+    'automation',
+    'show',
+  ])
     assert.equal((await guest(path, {})).status, 403)
   assert.equal((await guest('remote/scene', { id: 'absent' })).status, 404)
   assert.equal(f.writes.length, 0)

@@ -88,6 +88,18 @@ test('WLED import is read-only, handles deciseconds, skips unsupported commands 
   assert.deepEqual((await f.api('studio', { action: 'deletePlaylist', revision: 2, id })).playlists, [])
   assert.equal(f.writes.length, 0)
 })
+test('the 32-step import limit counts inspected steps, including unsupported ones', () => {
+  const [copy] = importShows({
+    1: { n: 'Supported', seg: [{ fx: 0 }] },
+    2: { n: 'Unsupported', seg: [{ fx: 999 }] },
+    3: { n: 'Outside limit', seg: [{ fx: 0 }] },
+    42: { playlist: { ps: [2, ...Array(31).fill(1), 3] } },
+  })
+  assert.equal(copy.list.cues.length, 31)
+  assert.ok(copy.list.cues.every((cue) => cue.name === 'Supported'))
+  assert.deepEqual(copy.skipped, ['Unsupported'])
+  assert.ok(copy.notes.includes('Only the first 32 steps were checked for supported scenes.'))
+})
 test('server advances native and pixel cues, preserves WLED override and finishes without an open tab', async (t) => {
   const f = await setup(t, { playlist: true })
   const { id } = (await f.save(list)).playlists[0]
@@ -184,5 +196,151 @@ test('paired clients cannot overwrite an active playlist or stop a newer session
   assert.equal((await f.api('show')).runId, second.runId)
   await f.api('apply', { look, count: 300 })
   assert.equal((await f.api('show')).id, undefined)
-  assert.equal(f.writes.length, 3)
+  assert.equal(f.writes.length, 4)
+  assert.deepEqual(
+    f.writes.map((w) => w.on),
+    [true, false, true, true],
+  )
 })
+
+test('Stop powers off a pixel playlist once, preserving the custom pattern for power on', async (t) => {
+  const f = await setup(t)
+  const { id } = (await f.save({ ...list, repeats: 0, cues: [{ ...cue, look: custom }] })).playlists[0]
+  const { runId } = await f.start(id)
+  const lamps = [...f.lamps]
+  await f.api('show', { action: 'stop', runId })
+  await f.api('show', { action: 'stop', runId })
+  assert.equal(f.device.state.on, false)
+  assert.equal(f.writes.filter((w) => w.on === false).length, 1)
+  await f.api('power', { on: true })
+  assert.deepEqual(f.lamps, lamps)
+  assert.equal(f.device.state.on, true)
+  assert.equal(f.device.state.seg[0].frz, true)
+})
+
+test('Stop never powers off a newer external look, a resumed WLED playlist or an idle studio', async (t) => {
+  const f = await setup(t, { playlist: true })
+  const { id } = (await f.save(list)).playlists[0]
+  for (const change of [() => (f.device.state.seg[0].fx = 0), () => (f.device.state.pl = 42)]) {
+    const { runId } = await f.start(id)
+    change()
+    const { error } = await f.api('show', { action: 'stop', runId }, 409)
+    assert.match(error, /outside/)
+    assert.equal((await f.api('show')).id, undefined)
+    await f.api('show', { action: 'stop', runId })
+    assert.equal(f.device.state.on, true)
+  }
+  assert.equal(f.writes.length, 2)
+})
+
+test('Stop is serialized behind an in-flight cue, even before the first reply', async (t) => {
+  const gate = Promise.withResolvers()
+  const sent = Promise.withResolvers()
+  const f = await setup(t, {
+    beforeWriteReply: async (n) => {
+      if (n === 1) {
+        sent.resolve()
+        await gate.promise
+      }
+    },
+  })
+  const { id } = (await f.save(list)).playlists[0]
+  const starting = f.start(id, 1, 409)
+  await sent.promise
+  const { runId } = await f.api('show')
+  const stopping = f.api('show', { action: 'stop', runId })
+  try {
+    for (let i = 0; i < 40; i++) {
+      if ((await f.api('show')).stopping) break
+      await delay(5)
+    }
+    assert.equal((await f.api('show')).stopping, true)
+    assert.equal(f.writes.length, 1)
+  } finally {
+    gate.resolve()
+  }
+  await Promise.all([starting, stopping])
+  assert.deepEqual(
+    f.writes.map((w) => w.on),
+    [true, false],
+  )
+})
+
+test('an unconfirmed power-off reports the failure and leaves no timer running', async (t) => {
+  const f = await setup(t, { ignoresOff: true })
+  const { id } = (await f.save(list)).playlists[0]
+  const { runId } = await f.start(id)
+  assert.match((await f.api('show', { action: 'stop', runId }, 502)).error, /power/i)
+  await delay(1100)
+  assert.equal(f.writes.length, 2)
+  assert.equal(f.device.state.on, true)
+  assert.match((await f.api('show')).error, /Lights may still be on/)
+})
+
+test('layout and effect changes outside a run prevent power-off', async (t) => {
+  const f = await setup(t)
+  const { id } = (await f.save(list)).playlists[0]
+  for (const [key, value] of Object.entries({
+    mi: true,
+    of: 1,
+    grp: 2,
+    spc: 4,
+    o1: true,
+    c1: 128,
+    cct: 81,
+  })) {
+    const { runId } = await f.start(id)
+    const seg = f.device.state.seg[0],
+      old = seg[key]
+    seg[key] = value
+    await f.api('show', { action: 'stop', runId }, 409)
+    assert.ok(f.device.state.on, key)
+    seg[key] = old
+  }
+})
+test('the first cue must confirm effect settings and RGB colors before claiming control', async (t) => {
+  let mismatch = true
+  const f = await setup(t, {
+    beforeWriteReply: async () => {
+      if (mismatch) f.device.state.seg[0].col[0] = [192, 0, 0]
+      else f.device.state.seg[0].sx = 0
+    },
+  })
+  const { id } = (await f.save(list)).playlists[0]
+  await f.start(id, 1, 502)
+  mismatch = false
+  await f.start(id, 1, 502)
+  await f.api('show', { action: 'stop' })
+  assert.ok(f.device.state.on)
+})
+for (const held of ['stop', 'poll'])
+  test('a delayed ' + held + ' cannot displace newer controller state', async (t) => {
+    const gate = Promise.withResolvers(),
+      waiting = Promise.withResolvers()
+    let hold = false
+    const f = await setup(t, {
+      beforeReadReply: async () => {
+        if (hold) {
+          hold = false
+          waiting.resolve()
+          await gate.promise
+        }
+      },
+    })
+    const { id } = (await f.save(list)).playlists[0]
+    const { runId } = await f.start(id)
+    const stop = (code) => f.api('show', { action: 'stop', runId }, code)
+    hold = true
+    const stale = held === 'poll' ? f.api('controller') : stop(409)
+    await waiting.promise
+    try {
+      if (held === 'poll') await stop(200)
+      else f.device.state.seg[0].fx = 0
+      const latest = await f.api('controller')
+      assert.equal(latest.on, held === 'stop')
+    } finally {
+      gate.resolve()
+    }
+    await stale
+    assert.equal(f.device.state.on, held === 'stop')
+  })

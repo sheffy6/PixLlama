@@ -1,0 +1,26 @@
+# A manual Home Assistant script. Change Winter to a unique, saved looping playlist name.
+# Running this script will turn on the lights, wait 15 seconds, then stop that run.
+alias: PixLlama playback trial
+mode: single
+sequence:
+  - action: rest_command.pixllama_status
+    response_variable: before
+  - condition: template
+    value_template: >-
+      {{ before.status == 200 and before.content.playing is none }}
+  - action: rest_command.pixllama_start
+    data:
+      playlist_name: "Winter"
+    response_variable: started
+  - condition: template
+    value_template: >-
+      {{ started.status == 200 and started.content.playing is mapping
+         and started.content.playing.automated and started.content.playing.runId is string }}
+  - delay: "00:00:15"
+  - action: rest_command.pixllama_stop
+    data:
+      run_id: "{{ started.content.playing.runId }}"
+    response_variable: stopped
+  - condition: template
+    value_template: >-
+      {{ stopped.status == 200 and stopped.content.offConfirmed == true and stopped.content.playing is none and not stopped.content.error }}

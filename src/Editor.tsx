@@ -47,6 +47,14 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
   const validPitch = pitchInches === undefined || (pitchInches > 0 && pitchInches <= 120)
   // Each separate run has one fewer center-to-center interval than lamps.
   const span = Math.round(Math.max(0, count - paths.length) * (pitchInches ?? 0))
+  const spanFeet = Math.floor(span / 12)
+  const spanInches = span % 12
+  const spanText =
+    spanFeet && spanInches
+      ? `${spanFeet} ft ${spanInches} in`
+      : spanFeet
+        ? `${spanFeet} ft`
+        : `${spanInches} in`
   const last = paths.at(-1)
   const valid =
     paths.length > 0 &&
@@ -73,7 +81,7 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
     try {
       reset({ photo: await readPhoto(file), paths: [], shade: 28 })
     } catch {
-      setMessage('This photo could not be opened. Try a JPEG or PNG.')
+      setMessage('Couldn’t open that photo. Try a JPEG or PNG.')
     } finally {
       setPending(false)
     }
@@ -154,7 +162,7 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
             <small>From your photo library or files</small>
           </button>
           <p className="note">
-            Saving keeps a resized copy in the studio and replaces the current layout on paired devices.
+            Saving stores a resized copy in PixLlama and updates the layout on paired devices.
           </p>
           {photo && (
             <button className="outline" onClick={() => reset(sample)}>
@@ -284,7 +292,7 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
                 {pitchInches && (
                   <>
                     {' '}
-                    · About {Math.floor(span / 12)} ft {span % 12} in
+                    · About {spanText}
                     {paths.length > 1 ? ' excluding gaps' : ''}
                   </>
                 )}

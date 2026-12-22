@@ -96,7 +96,7 @@ async function exercise(engine, phone) {
     assert.equal(f.device.state.seg[0].frz, false)
     await apply('Candy cane')
     assert.equal(f.device.state.seg[0].fx, 83)
-    await apply(phone ? 'Effects' : 'Studio')
+    await apply('Effects')
     assert.equal(f.device.state.seg[0].fx, 80)
     await tap('Preview')
     await tap('Patterns')

@@ -1,3 +1,4 @@
+import { request } from 'node:https'
 import { createStudio } from '../server.mjs'
 import http from 'node:http'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -32,6 +33,8 @@ async function listen(server) {
 }
 export async function fixture({
   beforeReadReply,
+  beforeWriteReply,
+  ignoresOff = false,
   secure = false,
   playlist = false,
   ignoresFx = false,
@@ -97,11 +100,12 @@ export async function fixture({
           })
         device.state = {
           ...device.state,
-          on: d.on ?? device.state.on,
+          on: ignoresOff && d.on === false ? device.state.on : (d.on ?? device.state.on),
           bri: d.bri ?? device.state.bri,
           seg: d.seg ? [{ ...device.state.seg[0], ...s }] : device.state.seg,
         }
       }
+      if (beforeWriteReply) await beforeWriteReply(writes.length)
       return res.end(JSON.stringify(device.state))
     }
     res.writeHead(404)
@@ -203,4 +207,42 @@ export async function fixture({
       await rm(dataDir, { recursive: true, force: true })
     },
   }
+}
+
+export function call(f, host, path, { data, cookie, headers, studio = true } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        hostname: host,
+        ...(headers?.Host && { servername: 'localhost' }),
+        port: new URL(f.url).port,
+        family: 4,
+        ca: f.ca,
+        agent: false,
+        path: '/api/' + path,
+        method: data ? 'POST' : 'GET',
+        timeout: 5000,
+        headers: {
+          ...(studio && { 'X-PixLlama': 'studio' }),
+          'Content-Type': 'application/json',
+          ...(cookie && { Cookie: cookie }),
+          ...headers,
+        },
+      },
+      (res) => {
+        if (path === 'playing' && res.statusCode === 200) return resolve(res)
+        const parts = []
+        res.on('data', (chunk) => parts.push(chunk))
+        res.on('end', () => {
+          const bytes = Buffer.concat(parts)
+          const cookie = res.headers['set-cookie']?.[0]
+          const body = res.headers['content-type'] === 'application/json' ? JSON.parse(bytes) : bytes
+          resolve({ status: res.statusCode, body, cookie })
+        })
+      },
+    )
+    req.on('error', reject)
+    req.on('timeout', () => req.destroy(new Error('Request timeout')))
+    req.end(JSON.stringify(data))
+  })
 }

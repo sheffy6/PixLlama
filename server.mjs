@@ -3,6 +3,7 @@ import { lookup } from 'node:dns/promises'
 import https from 'node:https'
 import { loadTransport, privateIp, oldBookmark, studioDirectory } from './transport.mjs'
 import { trustedDevices } from './trusted-devices.mjs'
+import { automationAccess, control, playback } from './automation.mjs'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { resolve, extname, sep } from 'node:path'
@@ -31,7 +32,8 @@ async function body(req, limit = 16384) {
   const parts = []
   let length = 0
   for await (const chunk of req) {
-    if ((length += chunk.length) > limit) fail(413, 'Photo too large. Choose a smaller image.')
+    if ((length += chunk.length) > limit)
+      fail(413, limit === 6200000 ? 'Photo too large. Choose a smaller image.' : 'Request too large.')
     parts.push(chunk)
   }
   try {
@@ -92,6 +94,7 @@ export async function createStudio({
   }
   controller = controller?.trim().replace(/\/+$/, '')
   const trust = trustedDevices(dataDir)
+  const automation = automationAccess(dataDir)
   const hosts = tls?.hosts ?? []
   const projectFile = resolve(dataDir, 'studio.json')
   let project,
@@ -106,7 +109,7 @@ export async function createStudio({
   let saving = false
   async function save(update) {
     if (saving || update.revision !== project.revision)
-      fail(409, 'The studio changed on another device. Refresh and try again.')
+      fail(409, 'Changes were saved on another device. Refresh and try again.')
     const next = { ...project, revision: project.revision + 1 }
     if (update.action === 'layout') {
       if (!validateLayout(update.layout)) fail(400, 'Check the photo and finish tracing each run.')
@@ -115,7 +118,8 @@ export async function createStudio({
       const { name, look } = update
       if (typeof name !== 'string' || !name.trim() || name.length > 50 || !validLook(look))
         fail(400, 'Check your scene settings.')
-      if (project.scenes.length >= 200) fail(400, 'Delete a scene to make space.')
+      if (project.scenes.length >= 200)
+        fail(400, 'Scene limit reached (200). Delete a scene to make room.')
       next.scenes = [{ id: randomUUID(), name: name.trim(), look }, ...project.scenes]
     } else if (update.action === 'delete') {
       next.scenes = project.scenes.filter((s) => s.id !== update.id)
@@ -138,8 +142,17 @@ export async function createStudio({
   const setup = await configuration(dataDir, controller, existing, network)
   async function target(controller) {
     const targetId = randomUUID()
+    // Pending polls describe the state at request time. Invalidate the shared
+    // poll after a write or notification so later callers cannot inherit it.
+    let reading,
+      version = 0
+    function invalidate() {
+      reading = undefined
+      version++
+    }
     async function wled(payload, presets = false, page) {
-      if (!controller) fail(503, 'Preview only. Connect a controller in Settings or set WLED_URL.')
+      const before = version
+      if (!controller) fail(503, 'No controller connected. Connect WLED in Settings or set WLED_URL.')
       const reconcile = presets ? null : peek.beginRequest()
       try {
         const endpoint = new URL(
@@ -168,24 +181,51 @@ export async function createStudio({
         })
         if (!res.ok) throw new Error()
         const data = await res.json()
-        reconcile?.(data, !!payload)
+        if (payload) invalidate()
+        if (payload || version === before) reconcile?.(data, !!payload)
         return data
       } catch {
         fail(
           502,
           payload
-            ? 'Could not confirm the change. Check WLED before retrying.'
-            : 'Cannot reach WLED. Check Wi-Fi and retry.',
+            ? 'Couldn’t confirm the change. Check WLED before trying again.'
+            : 'Can’t reach WLED. Check Wi-Fi and try again.',
         )
       }
     }
-    let reading
-    const read = () => (reading ??= wled().finally(() => (reading = null)))
+    function read() {
+      if (!reading) {
+        const poll = wled()
+          .then((device) => {
+            if (reading === poll) invalidate()
+            return device
+          })
+          .finally(() => {
+            if (reading === poll) reading = undefined
+          })
+        reading = poll
+      }
+      return reading
+    }
+    // A separate snapshot for ownership checks. Retry if another observer
+    // saw a newer state while the request was in flight.
+    async function checkedRead() {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const before = version
+        const result = await wled()
+        if (version === before) {
+          invalidate()
+          return result
+        }
+      }
+      fail(409, 'The lights are changing. Check Now playing before retrying.')
+    }
     const fetchPalettes = (ids) => paletteBank(ids, (i) => wled(null, true, i))
     const output = await lightOutput({
       dataDir,
       wled,
       read,
+      checkedRead,
       fetchPresets: () => wled(null, true),
       fetchPalettes,
     })
@@ -206,6 +246,7 @@ export async function createStudio({
       else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
       return {
         ...details(d),
+        feedStatus: peek.status(count),
         frozen: !!first?.frz && !output.owns(d),
         targetId,
         count,
@@ -218,7 +259,15 @@ export async function createStudio({
         playlist: output.describePlaylist(d, clock),
       }
     }
-    const peek = createPeek({ controller, read: output.status, describe, observe: output.observe })
+    const peek = createPeek({
+      controller,
+      read: output.status,
+      describe,
+      observe: (d) => {
+        invalidate()
+        return output.observe(d)
+      },
+    })
     return { output, read, describe, peek, wled, fetchPalettes, targetId, player: createPlayer(output) }
   }
   let active = await target(setup.initial)
@@ -277,7 +326,30 @@ export async function createStudio({
         secure && !dev && (local || privateIp(address)) && hosts.some((name) => authority(name) === host)
       if (!owner && !remote) fail(403, 'Open the studio locally or scan a pairing code.')
       const path = new URL(req.url, origin).pathname
+      if (path === '/api/control') {
+        // This is the only endpoint accepting an automation credential.
+        // Never infer permission from a local connection or a paired browser.
+        if (!remote || req.headers.origin || req.url !== path)
+          fail(403, 'Use the local HTTPS automation URL directly.')
+        const authorized = automation.authorize(req.headers.authorization)
+        const selected = active
+        const check = () => {
+          authorized()
+          if (selected !== active || changing) fail(409, 'The controller changed. Try again.')
+        }
+        if (req.method === 'POST') {
+          const command = await body(req, 1024)
+          check()
+          if (saving && command?.action === 'start') fail(409, 'The studio is saving. Try again.')
+          const result = await control(selected.player, project.playlists, command, check)
+          check()
+          return json({ ...playback(selected.player, project.playlists), ...result })
+        } else if (req.method !== 'GET') fail(405, 'Use GET or POST.')
+        check()
+        return json(playback(selected.player, project.playlists))
+      }
       if (path.startsWith('/api/')) {
+        if (req.headers.authorization) fail(401, 'Use automation credentials only with /api/control.')
         // Accept the previous header for open tabs and existing local admin tools.
         const client = req.headers['x-pixllama'] ?? req.headers['x-luma']
         if ((req.headers.origin && req.headers.origin !== origin) || client !== 'studio')
@@ -306,6 +378,23 @@ export async function createStudio({
           if (data?.targetId && data.targetId !== selected.targetId)
             fail(409, 'The controller changed. Refresh and try again.')
           return data
+        }
+        if (path === '/api/automation') {
+          if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage automation.')
+          const urls =
+            secure && !dev ? hosts.map((name) => 'https://' + authority(name) + '/api/control') : []
+          if (get) return json({ ...automation.summary(), urls })
+          if (!urls.length) fail(403, 'Enable HTTPS before managing automation.')
+          if (post) {
+            const { action, id } = (await input(1024)) || {}
+            if (action === 'create') return json({ ...automation.create(), urls })
+            if (action === 'revoke') {
+              automation.revoke(id)
+              if (player.status().automated) player.stop()
+              return json({ ...automation.summary(), urls })
+            }
+          }
+          fail(400, 'Use create or revoke.')
         }
         if (path === '/api/settings') {
           if (!owner && device?.role !== 'admin')
@@ -415,12 +504,7 @@ export async function createStudio({
               player.dismiss()
               return json(player.status())
             }
-            if (action === 'stop') {
-              if (runId && player.status().runId && player.status().runId !== runId)
-                fail(409, 'Another playlist is now playing.')
-              player.stop()
-              return json(player.status())
-            }
+            if (action === 'stop') return json(await player.stopAndTurnOff(runId, check))
             if (action !== 'start' || targetId !== selected.targetId || !Number.isInteger(count))
               fail(400, 'Select a connected controller first.')
             const list = project.playlists?.find((s) => s.id === id)
@@ -431,7 +515,7 @@ export async function createStudio({
         }
         if (path === '/api/playlist' && post) {
           const { action, id } = (await input()) || {}
-          player.stop()
+          if (player.status().id) fail(409, 'Stop the PixLlama playlist before resuming WLED.')
           return json(describe(await output.playlist(action, id, check)))
         }
         if (path === '/api/playing' && get) {
@@ -439,8 +523,10 @@ export async function createStudio({
           return peek.subscribe(res)
         }
         if (path === '/api/apply' && req.method === 'POST') {
-          const { look, count } = (await input()) || {}
+          const { look, count, live } = (await input()) || {}
           if (!validLook(look)) fail(400, 'Invalid effect settings.')
+          if (live && player.status().id)
+            fail(409, 'A playlist is playing. Use Apply to lights to take over.')
           player.stop()
           return json(await output.apply(look, count, check))
         }
@@ -462,7 +548,10 @@ export async function createStudio({
       res.end(bytes)
     } catch (e) {
       if (!e.status) console.error(e.message)
-      json({ error: e.status ? e.message : 'Studio error. Check the studio server.' }, e.status || 500)
+      json(
+        { error: e.status ? e.message : 'Server error. Check that PixLlama is running.' },
+        e.status || 500,
+      )
     }
   })
   return server

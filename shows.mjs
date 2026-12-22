@@ -25,7 +25,7 @@ function snapshot({ name, look, seconds, fade } = {}) {
     typeof seconds !== 'number' ||
     typeof fade !== 'number'
   )
-    fail('Use 1–3600 seconds per scene and a fade of up to 30 seconds within that time.')
+    fail('Each scene must be 1–3,600 seconds, with a fade-in of 0–30 seconds within that time.')
   const { fx, pal, colors, bri, sx, ix, blocks, swatches } = look
   return {
     name: title(name),
@@ -44,7 +44,7 @@ export function editShows(shows = [], update) {
   }
   const { id, name, repeats, cues } = update.list || {}
   if (id !== undefined && !shows.some((s) => s.id === id)) fail('Playlist unavailable.', 404)
-  if (!id && shows.length >= 32) fail('Delete a playlist to make space.')
+  if (!id && shows.length >= 32) fail('Playlist limit reached (32). Delete a playlist to make room.')
   if (
     !Number.isInteger(repeats) ||
     repeats < 0 ||
@@ -107,8 +107,8 @@ function presetLook(p, notes, bank, count) {
   const slider = (v, def) => (v === undefined ? def : s.fx === 83 ? v + 1 : pct(v))
   if (p.bri === undefined) notes.add('Missing brightness defaults to 80%.')
   if (s.rev || s.o1 || s.o2 || s.o3 || s.c1 || s.c2 || s.c3)
-    notes.add('Uses studio wiring and standard effect options.')
-  if (effect.pal && !s.pal) notes.add('Default palettes use the studio equivalent.')
+    notes.add('Uses your PixLlama wiring order and default effect options.')
+  if (effect.pal && !s.pal) notes.add('Default palettes are mapped to PixLlama equivalents.')
   const look = {
     fx: s.fx,
     pal: effect.pal === 0 ? 0 : s.fx === 9 ? 11 : s.pal || effect.pal,
@@ -119,7 +119,8 @@ function presetLook(p, notes, bank, count) {
   }
   if (look.pal >= 128) {
     look.swatches = bank.get(look.pal)
-    if (look.swatches) notes.add('Custom colors require the same palettes on WLED.')
+    if (look.swatches)
+      notes.add('Custom WLED palettes must stay unchanged on the controller to play accurately.')
   }
   return validLook(look, true) ? look : undefined
 }
@@ -143,7 +144,7 @@ export function importShows(raw, bank = new Map(), count) {
       notes = new Set()
     if (p.r || p.repeat < 0) notes.add('Shuffle is off in this copy.')
     if (p.end) notes.add('The last scene stays on instead of loading an end preset.')
-    if (p.ps.length > 32) notes.add('Only the first 32 steps were read.')
+    if (p.ps.length > 32) notes.add('Only the first 32 steps were checked for supported scenes.')
     for (const [i, id] of p.ps.slice(0, 32).entries()) {
       const look = savedId(id) && presetLook(raw[id], notes, bank, count)
       if (!look) {
@@ -155,7 +156,7 @@ export function importShows(raw, bank = new Map(), count) {
       const transition = tenths(p.transition, i, 0)
       const fade = Math.min(seconds, 30, transition)
       if (seconds !== duration || fade !== transition)
-        notes.add('Some timings were adjusted to the studio limits.')
+        notes.add('Some durations or fades were adjusted to fit PixLlama limits.')
       cues.push({ name: label(id), look, seconds, fade })
     }
     const repeats = Number.isInteger(p.repeat) ? Math.min(255, Math.abs(p.repeat)) : 0
@@ -227,6 +228,8 @@ export function createPlayer(output) {
     const { list, index, cycle } = current
     return {
       runId: current.runId,
+      automated: current.automated,
+      stopping: !!current.stopping,
       id: list.id,
       name: list.name,
       scene: list.cues[index].name,
@@ -236,13 +239,58 @@ export function createPlayer(output) {
       repeats: list.repeats,
     }
   }
-  async function start(list, count, check) {
+  // Only an explicit Stop should switch off the lights. A handoff, a
+  // completed loop or a revoked session just cancels future cues.
+  async function stopAndTurnOff(runId, check) {
+    const run = current
+    if (!run) return { ...status(), offConfirmed: false }
+    if (runId !== undefined && runId !== run.runId) fail('Another playlist is now playing.', 409)
+    check()
+    // A pending first read will fail its active() check before any write.
+    if (!run.started) {
+      stop()
+      return { ...status(), offConfirmed: false }
+    }
+    clearTimeout(run.timer)
+    // A second Stop waits for the same WLED confirmation. Keep the run
+    // visible until then so observers don't refresh power state too early.
+    run.stopping ??= output.turnOffRun(run, () => {
+      if (current !== run) fail('Playback changed. Check the lights.', 409)
+      check()
+    })
+    try {
+      await run.stopping
+      if (run === current) stop()
+    } catch (e) {
+      if (run === current) {
+        stop()
+        error =
+          e.status === 409
+            ? e.message
+            : 'Playlist stopped. Lights may still be on. Check Now playing or use Turn off.'
+      }
+      if (e.status === 502)
+        fail('Playlist stopped. Power-off not confirmed. Check Now playing or use Turn off.', 502)
+      throw e
+    }
+    return { ...status(), offConfirmed: true }
+  }
+  async function start(list, count, check, automated = false) {
+    // A retried automation trigger is safe only after a confirmed first cue.
+    if (
+      automated &&
+      current?.automated &&
+      current.ready &&
+      !current.stopping &&
+      current.list.id === list.id
+    )
+      return status()
     if (current) fail('Stop the current playlist before starting another.', 409)
     stop()
-    const run = { list, runId: randomUUID(), cycle: 1, index: 0 }
+    const run = { list, runId: randomUUID(), cycle: 1, index: 0, automated }
     current = run
     function active() {
-      if (run !== current) fail('Playback stopped.', 409)
+      if (run !== current || run.stopping) fail('Playback stopped.', 409)
       check()
     }
     async function step(first) {
@@ -252,9 +300,10 @@ export function createPlayer(output) {
         const began = performance.now()
         await output.apply(cue.look, count, active, run)
         active()
+        run.ready = true
         run.timer = setTimeout(
           () => {
-            if (current !== run) return
+            if (current !== run || run.stopping) return
             if (++run.index === list.cues.length) {
               if (list.repeats && run.cycle >= list.repeats) return stop()
               run.index = 0
@@ -266,7 +315,7 @@ export function createPlayer(output) {
         )
         run.timer.unref()
       } catch (e) {
-        if (current === run) {
+        if (current === run && !run.stopping) {
           stop()
           error = e.status ? e.message : 'Check the controller before restarting.'
         }
@@ -276,5 +325,5 @@ export function createPlayer(output) {
     await step(true)
     return status()
   }
-  return { start, stop, status, dismiss }
+  return { start, stop, stopAndTurnOff, status, dismiss }
 }

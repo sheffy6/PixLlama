@@ -50,10 +50,18 @@ async function observe(engine, phone) {
     const saved = await size.inputValue()
     await shot('editor')
     assert.equal(peek.clients.size, 0)
+    const checkFeed = async (label) => {
+      await tap('Settings')
+      await page.getByRole('dialog').getByText(label).waitFor()
+      await tap('Close')
+    }
+    await checkFeed('Now playing idle')
+    assert.equal(peek.subscriptions.length, 0)
     await tap('Now playing')
     await page.getByRole('heading', { name: 'New effect on WLED' }).waitFor()
     assert.equal(await button('Apply to lights').count(), 0)
     await page.locator('.playing-panel').getByText('63%').waitFor()
+    await checkFeed('Now playing connected')
     await shot('on')
     const original = page.viewportSize()
     await page.setViewportSize(phone ? { width: 844, height: 390 } : { width: 1366, height: 768 })
@@ -142,7 +150,7 @@ async function observe(engine, phone) {
     // a frozen frame as current output or repeatedly evict the other viewer.
     if (!phone) {
       peek.colors = null
-      await page.getByText('Feed unavailable').waitFor({ timeout: 6500 })
+      await page.getByText('Live feed unavailable').waitFor({ timeout: 6500 })
       await page.evaluate(() => {
         window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
         window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
@@ -159,6 +167,16 @@ async function observe(engine, phone) {
       await page.getByText('Reconnecting…').waitFor()
       await page.getByRole('heading', { name: 'Twinklefox' }).waitFor()
     }
+    const full = peek.colors
+    peek.colors = Buffer.alloc(150 * 3)
+    await page.getByText('Live feed unavailable').waitFor()
+    const subscriptions = peek.subscriptions.length
+    await checkFeed('Now playing unavailable')
+    assert.equal(peek.subscriptions.length, subscriptions)
+    peek.colors = full
+    await tap('Retry')
+    await page.getByText('Connected', { exact: true }).waitFor()
+    await checkFeed('Now playing connected')
     await tap('Back to preview')
     await size.waitFor()
     assert.equal(await size.inputValue(), saved)

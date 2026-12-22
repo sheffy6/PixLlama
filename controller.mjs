@@ -28,7 +28,14 @@ function signature(d, seg = d.state.seg[0]) {
   ])
 }
 
-export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPalettes }) {
+export async function lightOutput({
+  dataDir,
+  wled,
+  read,
+  checkedRead = read,
+  fetchPresets,
+  fetchPalettes,
+}) {
   const lists = await playlists({ dataDir, fetchPresets })
   const file = resolve(dataDir, 'pixel-state.json')
   let manual = null
@@ -73,22 +80,44 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPale
     return { ok: true, on: true, effect, reverse: !!seg.rev, ...(playlist && { playlist }) }
   }
   function runState(d, seg = d.state.seg[0]) {
-    return JSON.stringify([signature(d, seg), d.state.bri, seg.on, seg.frz, seg.bri])
+    return JSON.stringify([
+      signature(d, seg),
+      d.state.bri,
+      seg.on,
+      seg.frz,
+      seg.bri,
+      seg.grp,
+      seg.spc,
+      seg.of,
+      seg.mi,
+      seg.o1,
+      seg.o2,
+      seg.o3,
+      seg.c1,
+      seg.c2,
+      seg.c3,
+      seg.cct,
+      seg.m12,
+      seg.si,
+      seg.set,
+    ])
   }
-  async function apply(look, count, d, run) {
+  function checkRun(d, run) {
+    if (
+      !run.last ||
+      !d.state.on ||
+      playing(d.state) ||
+      d.info.live ||
+      d.state.seg.length !== 1 ||
+      run.last !== runState(d)
+    )
+      reject('The lights changed outside this playlist. Playback stopped.')
+  }
+  async function apply(look, count, d, run, check) {
     if (d.info?.leds?.count !== count) reject('LED count changed. Refresh before applying.')
     if (look.blocks && repeatSize(look.blocks) > count)
       reject('Shorten the pattern so at least one full repeat fits on the lights.')
-    if (
-      run?.last &&
-      (!d.state.on ||
-        playing(d.state) ||
-        d.info.live ||
-        d.state.seg.length !== 1 ||
-        run.last !== runState(d))
-    ) {
-      reject('The lights changed outside this playlist. Playback stopped.')
-    }
+    if (run?.last) checkRun(d, run)
     let command
     try {
       if (run && !run.last) {
@@ -111,7 +140,17 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPale
       stopped(d, result)
       await lists.capture(d)
       const seg = verify(result, command.bri, desired.id)
-      if (seg.fx !== desired.fx || seg.pal !== desired.pal || seg.frz)
+      if (
+        seg.fx !== desired.fx ||
+        seg.pal !== desired.pal ||
+        seg.frz ||
+        (run &&
+          (seg.sx !== desired.sx ||
+            seg.ix !== desired.ix ||
+            desired.col.some(
+              (rgb, i) => rgb.some((n, j) => seg.col?.[i]?.[j] !== n) || !!seg.col?.[i]?.[3],
+            )))
+      )
         reject('WLED did not confirm these settings. Check the controller.', 502)
       if (run) run.last = runState({ ...d, state: result }, seg)
       await remember(null)
@@ -143,14 +182,19 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPale
       stopped(d, state)
       await lists.capture(d)
       seg = verify(state, bri, id)
+      if (run) run.last = runState({ ...d, state }, seg)
     }
     if (!dimOnly || !seg.frz) {
       const colors = pixels(look.blocks, count).map((c) => c.slice(1))
       for (let i = 0; i < count; i += 256) {
+        // Pairing, automation access or controller selection can change while
+        // the previous chunk is in flight. No subsequent writes after cancellation.
+        check?.()
         const result = await wled({ tt: 0, v: true, seg: [{ id, i: [i, ...colors.slice(i, i + 256)] }] })
         stopped(d, result)
         seg = verify(result, bri, id)
         if (!seg.frz) reject('WLED did not hold the individual LED colors.', 502)
+        if (run) run.last = runState({ ...d, state: result }, seg)
         // Retain ownership if a later chunk fails, but never reuse partial data.
         if (i === 0 && count > 256)
           manual = { look, signature: signature(d, seg), count, incomplete: true }
@@ -202,11 +246,12 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPale
     }
     reject('WLED did not confirm the playlist. Check Now playing.', 502)
   }
-  async function power(on) {
-    if (on && manual?.off) {
+  async function power(on, check) {
+    if (on && manual?.off && !manual.incomplete) {
       const d = await read()
+      check()
       if (!d.state.on && matches(d) && !d.info.live && !playing(d.state))
-        return apply(manual.look, manual.count, d)
+        return apply(manual.look, manual.count, d, undefined, check)
     }
     const state = await wled({ on, v: true, tt: 0 })
     if (state.on !== on) reject('WLED did not confirm the power change.', 502)
@@ -252,14 +297,31 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets, fetchPale
             check()
           }
         }
-        const device = await read()
+        const device = await (run ? checkedRead() : read())
         check()
-        return apply(look, count, device, run)
+        if (run) {
+          // Automation has no browser snapshot. Pin the count on its first
+          // serialized read and keep checking it throughout the playlist.
+          run.count ??= count ?? device.info?.leds?.count
+          if (!Number.isInteger(run.count) || run.count <= 0) reject('Check the LED count in WLED.')
+          run.started = true
+        }
+        return apply(look, run ? run.count : count, device, run, check)
+      }),
+    turnOffRun: (run, check) =>
+      serialize(async () => {
+        check()
+        // Read after all queued writes, even when an earlier status poll is still in flight.
+        const device = await checkedRead()
+        check()
+        if (device.state.on === false) return
+        checkRun(device, run)
+        await power(false)
       }),
     power: (on, check) =>
       serialize(() => {
         check()
-        return power(on)
+        return power(on, check)
       }),
     brightness: (percent, check) =>
       serialize(async () => {

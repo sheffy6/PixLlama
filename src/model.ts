@@ -32,6 +32,9 @@ export type Cue = { name: string; look: Design; seconds: number; fade: number }
 export type Show = { id?: string; name: string; repeats: number; cues: Cue[] }
 export type ShowStatus = {
   runId?: string
+  automated?: boolean
+  stopping?: boolean
+  offConfirmed?: boolean
   id?: string
   name?: string
   scene?: string
@@ -58,6 +61,7 @@ export type Playlist = {
 export type DeviceInfo = {
   name: string
   peek: boolean
+  feedStatus?: 'idle' | 'connecting' | 'live' | 'unavailable'
   rgbw: boolean
   effects: number
   ready: boolean
