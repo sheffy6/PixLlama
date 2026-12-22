@@ -1,6 +1,6 @@
 {
   "name": "pixllama",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,9 +9,9 @@
   "scripts": {
     "dev": "node server.mjs --dev",
     "build": "tsc --noEmit && vite build",
-    "start": "node server.mjs",
+    "start": "node updates/manager.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "npm run build && node tests/browser.mjs && node tests/live.mjs && node tests/patterns.mjs && node tests/reorder.mjs && node tests/playing.mjs && node tests/playlist.mjs && node tests/devices.mjs && node tests/setup.mjs && node tests/shows.mjs && node tests/automation.mjs",
+    "test:browser": "npm run build && node tests/browser.mjs && node tests/live.mjs && node tests/patterns.mjs && node tests/reorder.mjs && node tests/playing.mjs && node tests/playlist.mjs && node tests/devices.mjs && node tests/setup.mjs && node tests/shows.mjs && node tests/automation.mjs && node tests/updates.mjs",
     "setup:https": "node transport.mjs"
   },
   "dependencies": {

@@ -89,7 +89,16 @@ test('HTTPS separates the owner, family and guest. Revoke terminates active feed
   for (const secret of [cookie.split('=')[1], data.code]) assert.ok(!saved.includes(secret))
   assert.equal((await phone('studio', { cookie })).status, 200)
   assert.equal((await phone('session', { cookie })).body.role, 'family')
-  for (const path of ['devices', 'invite', 'revoke', 'cancel', 'issuer', 'settings', 'automation'])
+  for (const path of [
+    'devices',
+    'invite',
+    'revoke',
+    'cancel',
+    'issuer',
+    'settings',
+    'automation',
+    'updates',
+  ])
     assert.equal((await phone(path, { cookie })).status, 403)
   assert.equal((await phone('automation', { cookie, data: { action: 'create' } })).status, 403)
   assert.equal((await phone('invite', { cookie, data: { role: 'family' } })).status, 403)
@@ -105,6 +114,7 @@ test('HTTPS separates the owner, family and guest. Revoke terminates active feed
     'revision',
     'settings',
     'automation',
+    'updates',
     'imports',
     'show',
   ])

@@ -13,6 +13,7 @@ import { lightOutput } from './controller.mjs'
 import { configuration, details } from './setup.mjs'
 import { createPlayer, editShows, importShows, paletteBank } from './shows.mjs'
 import { createPeek } from './now-playing.mjs'
+import { bridge } from './updates/ipc.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const dist = resolve(root, 'dist')
@@ -82,6 +83,7 @@ export async function createStudio({
   dev = false,
   tls,
   network,
+  updates = bridge(),
 } = {}) {
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   // A new installation stays in preview until the owner supplies a controller.
@@ -301,7 +303,13 @@ export async function createStudio({
     ? https.createServer({ cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2' })
     : http.createServer()
   server.once('close', () => active.player.stop())
+  let writes = 0
+  server.once('listening', () =>
+    updates.start?.(() => !writes && !saving && !changing && !active.player.status().runId),
+  )
   server.on('request', async (req, res) => {
+    const write = req.method === 'POST'
+    if (write) writes++
     const json = (obj, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(obj))
@@ -326,6 +334,7 @@ export async function createStudio({
         secure && !dev && (local || privateIp(address)) && hosts.some((name) => authority(name) === host)
       if (!owner && !remote) fail(403, 'Open the studio locally or scan a pairing code.')
       const path = new URL(req.url, origin).pathname
+      if (write && updates.blocked()) fail(503, 'PixLlama is restarting. Try again in a moment.')
       if (path === '/api/control') {
         // This is the only endpoint accepting an automation credential.
         // Never infer permission from a local connection or a paired browser.
@@ -378,6 +387,16 @@ export async function createStudio({
           if (data?.targetId && data.targetId !== selected.targetId)
             fail(409, 'The controller changed. Refresh and try again.')
           return data
+        }
+        if (path === '/api/updates') {
+          if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage updates.')
+          if (get) return json(await updates.request())
+          if (post) {
+            const command = await input(1024)
+            if (!command?.action) fail(400, 'Choose an update action.')
+            return json(await updates.request(command))
+          }
+          fail(405, 'Use GET or POST.')
         }
         if (path === '/api/automation') {
           if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage automation.')
@@ -552,12 +571,14 @@ export async function createStudio({
         { error: e.status ? e.message : 'Server error. Check that PixLlama is running.' },
         e.status || 500,
       )
+    } finally {
+      if (write) writes--
     }
   })
   return server
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const dev = process.argv.includes('--dev')
   const port = Number(process.env.PORT || (dev ? 4173 : 4174))
   const tls = dev ? undefined : loadTransport()

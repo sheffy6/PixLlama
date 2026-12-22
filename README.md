@@ -64,6 +64,10 @@ On the host, open [https://localhost:4174](https://localhost:4174), select **Tru
 
 Keep PixLlama and WLED on a trusted local network. Anyone with local browser access on the host can manage PixLlama via `localhost`. Pairing protects PixLlama access only—direct access to WLED and HTTP traffic between the server and controller remain separate.
 
+## Software updates
+
+Open **Settings → Software updates** to check for a release, read its notes and install when ready. Automatic updates and unstable builds both start off. Use `npm start` and install the GitHub CLI for signature verification. The [update guide](docs/updates.md) covers the one-time setup, security checks, automatic recovery and restoring a previous version.
+
 ## Storage and privacy
 
 - **Data location:** PixLlama stores your photo, layout, scenes, and playlists in `.pixllama/studio.json`. Device records, controller settings, and remembered patterns stay in the same directory. Set `STUDIO_DATA_DIR` to move it.
