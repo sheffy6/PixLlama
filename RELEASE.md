@@ -1,8 +1,8 @@
-PixLlama v0.1.2 adds **Settings → Network**.
+PixLlama v0.2.0 opens on the **Now playing dashboard**.
 
-- Copy the studio address or scan the QR code to open it on another device. Sign-in and pairing work as before.
-- New local installs use HTTPS on 8443 and redirect HTTP visits on 8080. Existing installs keep their ports.
-- Change local ports from the host and restart when ready. Managed servers can keep a second HTTPS port and additional hostnames for old bookmarks and automations.
-- HTTP visits to the studio home page redirect to HTTPS. Use HTTPS links directly for invitations and automation.
+- Watch live WLED output on your house, adjust brightness, and turn the lights on or off.
+- Pin effects, scenes, and playlists in each browser. Tap a pick to play it on the lights.
+- See the current scene, remaining time, and what’s next in a PixLlama playlist. Pause, resume, skip, or stop and turn off the lights.
+- Use the PixLlama logo or **Home** to return to the dashboard. On phones, navigation stays at the bottom. **Back to preview** returns to your draft.
 
-Read the [network setup guide](https://github.com/sheffy6/PixLlama/blob/main/README.md#network-settings).
+Read the [dashboard guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#now-playing).

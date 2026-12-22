@@ -4,14 +4,14 @@
 
 ## First launch
 
-Choose **Get started** to find WLED on your network or enter its address manually. Check the LED count and firmware, then connect. Use the sample layout or upload a photo and trace your own runs. **Explore the demo** skips setup. Existing installations open directly in PixLlama.
+Choose **Get started** to find WLED on your network or enter its address manually. Check the LED count and firmware, then connect. Use the sample layout or upload a photo and trace your own runs. **Explore the demo** skips setup. Existing installations open on the [Now playing dashboard](#now-playing).
 
 Open **Settings** with the gear icon to inspect controller capabilities, change the connection, edit the layout, manage paired browsers, or run setup again. Only owners and administrators can manage connections. Disconnecting leaves your lights as they are.
 
 ## Using the editor
 
 1. Open PixLlama on the computer running the server. To use your own phone or another browser, see [Admin sign-in](#admin-sign-in).
-2. Choose **Upload photo** and select a picture of your house. A straight-on photo around dusk gives the best results. Your browser creates a scaled JPEG. If it can’t decode the image, try a JPEG or PNG.
+2. Open **Effects** and choose **Upload photo** and select a picture of your house. A straight-on photo around dusk gives the best results. Your browser creates a scaled JPEG. If it can’t decode the image, try a JPEG or PNG.
 3. Tap corners in wiring order. Drag a handle to reposition it. Use **New run** for a gap without LEDs and **Undo** to reverse a step. Zoom in to trace tight corners. If the first light is at the other end, choose **Reverse** to flip the preview wiring order. Enter the approximate center-to-center spacing in inches to estimate the lit length (excluding gaps). Save the layout when finished.
 4. Pick an effect under **Effects** or open **Patterns**. On mobile, use **Controls** to adjust effect settings. Pattern controls appear below the LED strip. Hearts mark browser-local favorites. **Save scene** stores the design and its brightness on the PixLlama server for all paired devices.
 5. In **Preview**, edits stay on screen until you choose **Apply to lights**. Apply turns the segment on and sends the design once. To send edits as you make them, switch to **Live edit** over the house photo.
@@ -47,13 +47,20 @@ When WLED runs a saved playlist, PixLlama shows its name and current preset. **P
 
 ## Now playing
 
+**Home** opens after setup or sign-in. Select the PixLlama logo, **Home**, or the editor’s **Now playing** button to return here. On a phone, **Home** is the first tab in the bottom bar. Returning home ends Live edit and keeps your draft. **Back to preview** returns to the editor. Opening Home sends no lighting commands.
+
+- **Power and brightness** control the connected lights. Release the slider to set the brightness. When the lights are off, use **Turn on** to bring back the last look or select a pick to start something else.
+- **Quick picks** play on the lights immediately. **Choose favorites** lets you pin saved scenes, playlists, and effects on this browser. Selecting hearts in **Effects** changes the same list. Remove all favorites to see suggestions again. Quick effects keep the current brightness if the lights are on and start at 80% if off. Saved scenes and playlists use their stored levels.
+- **PixLlama playlists** show the current scene, progress, time remaining, and the next scene. **Pause** holds the playlist timer while the current WLED effect keeps running. **Resume** continues from the remaining time. **Skip** advances one scene and preserves the pause state. A brightness change lasts until the next scene. **Stop & turn off** ends playback and switches the lights off. Stop a running playlist before starting a different pick.
+- **WLED playlists** have [separate pause and resume behavior](#wled-playlists-and-manual-override). Resuming one starts it from the beginning.
+
 Settings shows **Now playing idle** when there’s no active feed. **Now playing connected** means PixLlama is receiving one color per LED. If the controller doesn’t support the feed or the last check failed, Settings shows **Now playing unavailable**. Open **Now playing** to see the reason and retry.
 
-Choose **Now playing** over the photo to watch the controller’s live LED output. The house follows your saved path in wiring order, and the strip below shows the received RGB colors from LED 1 through the last LED. The house preview uses controller brightness and a simulated glow, so apparent brightness and positions are approximate. No effect from the PixLlama catalog is required.
+Home displays the controller’s live LED output on the photo. The house follows your saved path in wiring order, and the strip below shows the received RGB colors from LED 1 through the last LED. The house preview uses controller brightness and a simulated glow, so apparent brightness and positions are approximate. No effect from the PixLlama catalog is required.
 
-If your photo includes planned runs, open **All runs** beside **Now playing** and choose the installed run. This maps the full strip onto that one path in the photo (runs are numbered in wiring order). Your browser remembers this choice without changing the saved layout, your design, or the controller.
+If your photo includes planned runs, open **All runs** over the photo and choose the installed run. This maps the full strip onto that one path in the photo (runs are numbered in wiring order). Your browser remembers this choice without changing the saved layout, your design, or the controller.
 
-Opening **Now playing** stops Live edit and keeps your current draft; **Back to preview** returns to it. Viewing sends no power or design changes, though the toolbar power button remains active. When the lights are off, the house and strip stay dark.
+When the lights are off, the house and strip stay dark. When the feed is unavailable, the house stays dark and the dashboard shows the connection issue. You can still use the editor to preview a design.
 
 The server shares one [WLED Peek stream](https://kno.wled.ge/interfaces/websocket/#live-led-stream-peek) across active viewers. WLED supports only one Peek subscriber at a time, so opening Peek in another app can interrupt Now playing and vice versa. Use **Retry** to resume after another viewer takes over. PixLlama releases the feed when all viewers leave or hide the tab. Now playing requires a full-resolution 1D strip feed and clears the display if the stream drops or WLED sends only a subset of LEDs.
 

@@ -223,9 +223,17 @@ export function createPlayer(output) {
   function dismiss() {
     error = ''
   }
-  function status() {
+  function nextIndex(run) {
+    if (run.index + 1 < run.list.cues.length) return run.index + 1
+    if (!run.list.repeats || run.cycle < run.list.repeats) return 0
+  }
+  function remaining(run) {
+    return run.paused ? run.left : Math.max(0, run.deadline - performance.now())
+  }
+  function status(timed = false) {
     if (!current) return { error }
     const { list, index, cycle } = current
+    const next = nextIndex(current)
     return {
       runId: current.runId,
       automated: current.automated,
@@ -237,6 +245,12 @@ export function createPlayer(output) {
       total: list.cues.length,
       cycle,
       repeats: list.repeats,
+      next: next === undefined ? undefined : list.cues[next].name,
+      paused: current.paused,
+      ready: !!current.ready,
+      step: current.step,
+      seconds: list.cues[index].seconds,
+      ...(timed && current.ready && { remainingMs: Math.round(remaining(current)) }),
     }
   }
   // Only an explicit Stop should switch off the lights. A handoff, a
@@ -287,43 +301,111 @@ export function createPlayer(output) {
       return status()
     if (current) fail('Stop the current playlist before starting another.', 409)
     stop()
-    const run = { list, runId: randomUUID(), cycle: 1, index: 0, automated }
+    const run = { list, runId: randomUUID(), cycle: 1, index: 0, automated, step: 0, paused: false }
     current = run
     function active() {
       if (run !== current || run.stopping) fail('Playback stopped.', 409)
       check()
     }
-    async function step(first) {
+    function schedule(ms) {
+      run.left = ms
+      if (run.paused) return
+      run.deadline = performance.now() + ms
+      run.timer = setTimeout(() => {
+        if (current === run && !run.stopping && !run.paused) void advance()
+      }, ms)
+      run.timer.unref()
+    }
+    function advance(requestCheck) {
+      const next = nextIndex(run)
+      if (next === undefined) return stop()
+      if (!next) run.cycle++
+      run.index = next
+      run.step++
+      return step(false, requestCheck)
+    }
+    // Keep the original starter's authorization on all subsequent cues.
+    run.advance = advance
+    run.schedule = schedule
+    run.active = active
+    async function step(first, requestCheck) {
+      run.ready = false
       try {
         active()
         const cue = list.cues[run.index]
         const began = performance.now()
-        await output.apply(cue.look, count, active, run)
+        await output.apply(
+          cue.look,
+          count,
+          () => {
+            active()
+            requestCheck?.()
+          },
+          run,
+        )
         active()
         run.ready = true
-        run.timer = setTimeout(
-          () => {
-            if (current !== run || run.stopping) return
-            if (++run.index === list.cues.length) {
-              if (list.repeats && run.cycle >= list.repeats) return stop()
-              run.index = 0
-              run.cycle++
-            }
-            void step(false)
-          },
-          Math.max(100, cue.seconds * 1000 - (performance.now() - began)),
-        )
-        run.timer.unref()
+        schedule(Math.max(100, cue.seconds * 1000 - (performance.now() - began)))
       } catch (e) {
         if (current === run && !run.stopping) {
           stop()
           error = e.status ? e.message : 'Check the controller before restarting.'
         }
-        if (first) throw e
+        if (first || requestCheck) throw e
       }
     }
     await step(true)
     return status()
   }
-  return { start, stop, stopAndTurnOff, status, dismiss }
+  function controls(runId, step, check) {
+    const run = current
+    if (!run || run.runId !== runId || run.step !== step || !run.ready || run.stopping)
+      fail('Playback changed. Check Now playing and try again.', 409)
+    check()
+    run.active()
+    return run
+  }
+  // A paused playlist has no timer to detect an outside takeover. End only
+  // that run if a controller read confirms that ownership was lost.
+  async function checkedCommand(run, command) {
+    try {
+      return await command()
+    } catch (e) {
+      if (run && current === run && !run.stopping && e.code === 'RUN_CHANGED') {
+        stop()
+        error = e.message
+      }
+      throw e
+    }
+  }
+  async function transport(action, runId, step, check) {
+    const run = controls(runId, step, check)
+    if (action === 'skip') {
+      if (nextIndex(run) === undefined) fail('Already on the last scene.', 409)
+      clearTimeout(run.timer)
+      await run.advance(check)
+    } else if (action === 'pause' && !run.paused) {
+      clearTimeout(run.timer)
+      run.left = remaining(run)
+      run.paused = true
+      run.step++
+    } else if (action === 'resume' && run.paused) {
+      await checkedCommand(run, () => output.confirmRun(run, () => controls(runId, step, check)))
+      controls(runId, step, check)
+      run.paused = false
+      run.step++
+      run.schedule(run.left)
+    } else fail('Playback changed. Check Now playing and try again.', 409)
+    return status(true)
+  }
+  function brightness(percent, runId, step, check) {
+    function guard() {
+      check()
+      if (runId) return controls(runId, step, check)
+      if (current) fail('A playlist started. Check Now playing.', 409)
+    }
+    const run = guard()
+    return checkedCommand(run, () => output.brightness(percent, guard, run))
+  }
+  return { start, stop, stopAndTurnOff, status, dismiss, transport, brightness }
 }

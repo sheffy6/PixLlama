@@ -2,7 +2,7 @@
 
 **PixLlama** is a local lighting studio for designing, previewing, and controlling [WLED](https://kno.wled.ge/) lights on your house. Upload a photo and trace your roofline once, then test effects and custom patterns on screen before applying them to your lights—or edit live, run playlists, and see what’s playing right on the photo. It runs on your own computer and works in desktop and mobile browsers.
 
-![The Twinklefox effect on a snowy sample house in PixLlama](docs/desktop.png)
+![PixLlama Home showing simulated WLED output on the sample house and four quick picks](docs/desktop.png)
 
 [See the iPhone layout](docs/iphone.png) · [Read the user guide](docs/guide.md) · [Sign in on a phone](docs/guide.md#admin-sign-in)
 
@@ -19,9 +19,15 @@ npm run dev
 
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in your browser. A fresh install starts with a generated sample house and 300 simulated LEDs. **Offline** means no controller is connected—you can still try effects, upload a photo, edit the layout, and save scenes.
 
-1. Choose **Upload photo** and tap corners in wiring order. Start a **New run** wherever there’s an unlit gap.
+1. Open **Effects**, choose **Upload photo**, and tap corners in wiring order. Start a **New run** wherever there’s an unlit gap.
 2. Try one of 23 built-in effects or open **Patterns** to arrange colors and unlit gaps. **Save scene** stores the design and brightness.
 3. Stay in **Preview** to experiment without touching your actual lights. The animation estimates the colors and movement you’ll see on your house.
+
+## Home
+
+After setup, PixLlama opens on the [Now playing dashboard](docs/guide.md#now-playing). Click the PixLlama logo or tap **Home** to return from the editor. On phones, the main navigation stays at the bottom.
+
+With WLED connected, watch live LED output on the photo, switch power, adjust brightness, or pause and skip through a PixLlama playlist. **Choose favorites** pins scenes, effects, and playlists in this browser. Tapping a pick plays it on the lights immediately. Open **Effects**, **Patterns**, **My scenes**, or **Playlists** to preview first.
 
 ## Connect WLED
 
@@ -45,7 +51,7 @@ A selection in Settings (including **Disconnect**) takes precedence over the sta
 | **Turn off**                                    | Switches off the controller output. (The pause icon on the photo only pauses the preview simulation.)                                        |
 | **[Playlists](docs/guide.md#build-a-playlist)** | Arrange effects, patterns, and saved scenes. Scrub a preview, import a WLED playlist, or choose **Play on lights** for server-side playback. |
 | **Stop & turn off**                             | Stops the active PixLlama playlist and turns off the lights. (When a playlist finishes on its own, the last scene stays lit.)                |
-| **Resume playlist**                             | Restarts a saved WLED playlist that was paused or interrupted by a manual edit.                                                              |
+| **Resume playlist**                             | Continues a paused PixLlama scene. Restarts a saved WLED playlist from the beginning.                                                        |
 | **[Automation](docs/automation.md)**            | Trigger saved playlists, check status, or stop playback from a local HTTPS client such as Home Assistant or Node-RED.                        |
 
 ## Use a phone over HTTPS

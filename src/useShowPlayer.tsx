@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ListMusic, Square, X } from 'lucide-react'
+import { ListMusic, Pause, Play, SkipForward, Square, X } from 'lucide-react'
 import { api, type ShowStatus, type Controller } from './model'
 
 export function useShowPlayer(
@@ -9,7 +9,7 @@ export function useShowPlayer(
   sending: boolean,
 ) {
   const [status, setStatus] = useState<ShowStatus>({})
-  const [busy, setBusy] = useState(false)
+  const [pendingAction, setPendingAction] = useState('')
   const [failure, setFailure] = useState('')
   const [feedback, setFeedback] = useState('')
   const [stale, setStale] = useState(false)
@@ -26,7 +26,7 @@ export function useShowPlayer(
     if (pending.current || document.hidden) return
     const ticket = ++serial.current
     try {
-      const data = await api<ShowStatus>('show')
+      const data = await api<ShowStatus>('show?timing=1')
       if (serial.current !== ticket) return
       misses.current = 0
       setStale(false)
@@ -52,19 +52,21 @@ export function useShowPlayer(
     if (status.runId || lastRun.current) refresh()
     lastRun.current = status.runId
   }, [status.runId, status.index, refresh])
-  async function command(id?: string) {
+  async function command(id?: string, action?: 'pause' | 'resume' | 'skip') {
     if (pending.current) return
     pending.current = true
     serial.current++
-    setBusy(true)
+    setPendingAction(action || (id ? 'start' : 'stop'))
     setFeedback('')
     setFailure('')
     try {
       const result = await api<ShowStatus>(
         'show',
-        id
-          ? { action: 'start', id, revision, count: controller?.count, targetId: controller?.targetId }
-          : { action: status.id ? 'stop' : 'dismiss', runId: status.runId },
+        action
+          ? { action, runId: status.runId, step: status.step }
+          : id
+            ? { action: 'start', id, revision, count: controller?.count, targetId: controller?.targetId }
+            : { action: status.id ? 'stop' : 'dismiss', runId: status.runId },
       )
       if (result.offConfirmed !== undefined) {
         setFeedback(
@@ -80,7 +82,7 @@ export function useShowPlayer(
     } catch (e) {
       setFailure(
         e instanceof TypeError
-          ? !id && status.id
+          ? !action && !id && status.id
             ? 'Couldn’t confirm stop. Check the connection and light power.'
             : 'Couldn’t confirm playback. Check the connection.'
           : (e as Error).message,
@@ -88,14 +90,14 @@ export function useShowPlayer(
       refresh()
     } finally {
       pending.current = false
-      setBusy(false)
+      setPendingAction('')
       void poll()
     }
   }
   return {
     status,
-    busy: busy || sending,
-    stopping: busy && !!status.id,
+    busy: !!pendingAction || sending,
+    stopping: pendingAction === 'stop' && !!status.id,
     failure,
     feedback,
     stale,
@@ -104,7 +106,12 @@ export function useShowPlayer(
 }
 export type ShowPlayer = ReturnType<typeof useShowPlayer>
 
-export function PlaybackBar({ player }: { player: ShowPlayer }) {
+function time(ms: number) {
+  const s = Math.ceil(ms / 1000)
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
+}
+
+export function PlaybackBar({ player, dashboard = false }: { player: ShowPlayer; dashboard?: boolean }) {
   const { status: s, failure, busy, command, feedback } = player
   const message =
     failure || s.error || (s.id && player.stale && 'Reconnecting · Showing last known status')
@@ -125,11 +132,51 @@ export function PlaybackBar({ player }: { player: ShowPlayer }) {
             <span>
               {(s.index ?? 0) + 1} of {s.total} · {s.scene}
               {s.repeats !== 1 ? ' · Pass ' + s.cycle : ''}
+              {s.paused && ' · Paused'}
             </span>
+            {dashboard && (
+              <>
+                <div className="cue-time row">
+                  <progress
+                    aria-label="Current scene progress"
+                    max={(s.seconds || 1) * 1000}
+                    value={
+                      s.remainingMs === undefined
+                        ? undefined
+                        : Math.max(0, (s.seconds || 1) * 1000 - s.remainingMs)
+                    }
+                  />
+                  {s.remainingMs !== undefined && <time>{time(s.remainingMs)} left</time>}
+                </div>
+                <span>{s.next ? 'Next · ' + s.next : 'Last scene'}</span>
+              </>
+            )}
           </>
         )}
         {message && <p role="alert">{message}</p>}
       </div>
+      {dashboard && s.id && (
+        <>
+          <button
+            className="outline"
+            aria-label={s.paused ? 'Resume playlist' : 'Pause playlist'}
+            disabled={!s.ready || busy || s.stopping || player.stale}
+            onClick={() => command(undefined, s.paused ? 'resume' : 'pause')}
+          >
+            {s.paused ? <Play /> : <Pause />}
+            {s.paused ? 'Resume' : 'Pause'}
+          </button>
+          <button
+            className="outline"
+            aria-label="Skip to next scene"
+            disabled={!s.next || !s.ready || busy || s.stopping || player.stale}
+            onClick={() => command(undefined, 'skip')}
+          >
+            <SkipForward />
+            Skip
+          </button>
+        </>
+      )}
       <button
         className={s.id ? 'outline' : 'icon'}
         disabled={busy || s.stopping}

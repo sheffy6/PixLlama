@@ -34,31 +34,11 @@
     padding: 0 9px;
   }
 }
-main.shell.watching {
-  display: block;
-  max-width: min(1150px, 130dvh);
-}
-@media (min-width: 841px) and (max-height: 850px) {
-  main.shell.watching {
-    padding-top: 16px;
-    padding-bottom: 12px;
-    max-width: min(1150px, 130dvh, calc(200dvh - 508px));
-  }
-  .watching .playing-panel {
-    padding: 14px 19px 11px;
-    margin-top: 12px;
-  }
-  .watching .output-strip {
-    margin-top: 13px;
-  }
-}
 .exit-player span:last-child {
   display: none;
 }
-.watching > nav,
 .watching > aside,
-.watching > .composer,
-.watching > .gallery {
+.watching > .composer {
   display: none;
 }
 .watching .preview {
@@ -98,147 +78,6 @@ main.shell.watching {
   right: 0;
   pointer-events: none;
 }
-@media (max-width: 840px) {
-  .watching .overlay.top {
-    top: auto;
-    bottom: 12px;
-  }
-}
-@media (max-width: 600px) {
-  .watching .overlay.top {
-    bottom: 9px;
-  }
-}
-.playing-panel {
-  margin-top: 18px;
-  border: var(--line);
-  background: var(--surface);
-  border-radius: 18px;
-  padding: 21px 24px 18px;
-}
-.output-summary {
-  gap: 14px;
-}
-.output-name {
-  min-width: 0;
-  gap: 14px;
-}
-.output-name h2 {
-  font-size: 22px;
-  overflow-wrap: anywhere;
-}
-.output-name p {
-  margin-top: 3px;
-}
-.player-symbol {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background: #2a2936;
-  color: #bdbbce;
-}
-.player-symbol.lit {
-  background: #163833;
-  color: #66e6bd;
-}
-.player-symbol svg.lucide {
-  width: 24px;
-  height: 24px;
-}
-.output-stats {
-  color: #e7e4f6;
-  font-weight: 550;
-  font-size: 15px;
-  gap: 24px;
-}
-.output-brightness {
-  font-variant-numeric: tabular-nums;
-  gap: 7px;
-}
-.output-brightness svg.lucide {
-  color: var(--violet);
-}
-.feed-connected {
-  font-size: 13px;
-  color: #b5dcce;
-  gap: 6px;
-  padding-right: 24px;
-  border-right: var(--line);
-  height: 24px;
-}
-.output-strip {
-  margin-top: 22px;
-}
-.output-strip canvas {
-  display: block;
-  width: 100%;
-  height: 21px;
-  background: #0b0b12;
-  border-radius: 5px;
-  image-rendering: pixelated;
-  box-shadow: 0 0 0 1px #ffffff12;
-}
-.output-strip .row {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-  margin-top: 7px;
-}
-.playing-panel button {
-  flex-shrink: 0;
-}
-@media (max-width: 840px) {
-  main.shell.watching {
-    max-width: 100%;
-  }
-  .playing-panel {
-    padding: 16px;
-    margin-top: 14px;
-    border-radius: 15px;
-  }
-  .output-name h2 {
-    font-size: 18px;
-  }
-  .output-name p {
-    font-size: 13px;
-  }
-  .output-name {
-    gap: 10px;
-  }
-  .player-symbol {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-  }
-  .player-symbol svg.lucide {
-    width: 20px;
-    height: 20px;
-  }
-  .output-stats {
-    flex-direction: column-reverse;
-    gap: 2px;
-    align-items: flex-end;
-  }
-  .feed-connected {
-    border: 0;
-    padding: 0;
-    font-size: 12px;
-    gap: 4px;
-    height: 19px;
-  }
-  .output-brightness {
-    font-size: 14px;
-  }
-  .output-strip {
-    margin-top: 18px;
-  }
-  .output-strip canvas {
-    height: 17px;
-  }
-}
 @media (max-width: 600px) {
   .exit-player span:first-of-type,
   .layout-trigger span {
@@ -258,12 +97,6 @@ main.shell.watching {
   .light-actions .exit-player svg.lucide {
     display: block;
   }
-  .output-summary:has(button) {
-    flex-wrap: wrap;
-  }
-  .output-summary button {
-    width: 100%;
-  }
 }
 @media (max-width: 380px) {
   .mode.glass button {
@@ -279,9 +112,6 @@ main.shell.watching {
     font-size: 11px;
   }
   .watch-choice svg.lucide {
-    display: none;
-  }
-  .player-symbol {
     display: none;
   }
 }
@@ -372,9 +202,6 @@ main.shell.watching {
     flex-wrap: wrap;
     column-gap: 20px;
     align-items: baseline;
-  }
-  main.shell.watching:has(.playlist-bar) {
-    max-width: clamp(580px, calc(200dvh - 688px), 1150px);
   }
 }
 @media (max-width: 840px) {

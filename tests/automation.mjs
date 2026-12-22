@@ -62,6 +62,7 @@ for (const engine of [chromium, webkit]) {
         headers: { Authorization: 'Bearer ' + token },
         data,
       })
+    await click('Effects')
     await click('Live edit')
     await page.locator('.live-choice:not(:has(.spin))[aria-pressed=true]').waitFor()
     assert.equal((await send({ action: 'start', name: list.name })).status, 200)

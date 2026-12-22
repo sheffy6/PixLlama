@@ -21,11 +21,13 @@ for (const engine of [chromium, webkit]) {
       await page.screenshot({ path: '/tmp/list-' + engine.name() + '-' + name + '.png', scale: 'css' })
     }
     await page.goto(f.url)
+    await tap('Effects')
     const bar = page.getByRole('region', { name: 'Playlist' })
     await bar.getByText('Demo loop').waitFor()
     await bar.getByText('Now · Ocean').waitFor()
     await shot('preview')
     await tap('Now playing')
+    await page.getByText('Connected', { exact: true }).waitFor()
     await page.getByRole('heading', { name: 'Ocean' }).waitFor()
     assert.equal(await bar.locator('b').count(), 0)
     f.device.state.ps = 11
@@ -46,6 +48,7 @@ for (const engine of [chromium, webkit]) {
     await tap('Apply to lights')
     await bar.getByText('Manual override').waitFor()
     await page.reload()
+    await tap('Effects')
     await tap('Resume playlist')
     await button('Pause playlist').waitFor()
     await tap('Live edit')

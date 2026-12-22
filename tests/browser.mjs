@@ -58,6 +58,7 @@ async function exercise(engine, options, phone) {
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size])
     }
     await checkWidth()
+    await button('Effects')
     await button('Pause preview')
     // Resize and intersection observers repaint after pausing. Wait for real
     // LED pixels across the roof instead of relying on compressed PNG size.
@@ -179,6 +180,7 @@ async function exercise(engine, options, phone) {
     assert.equal(f.writes.length, 4)
     f.device.state.seg[0].grp = 1
     await page.reload()
+    await button('Effects')
     await page.locator('.preview img[alt="Your house"]').waitFor()
     await button('Edit layout')
     assert.equal(await trace.locator('span').count(), 5)

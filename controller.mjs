@@ -39,6 +39,17 @@ export async function lightOutput({
   const lists = await playlists({ dataDir, fetchPresets })
   const file = resolve(dataDir, 'pixel-state.json')
   let manual = null
+  // A saved scene's name is useful only while its confirmed segment still matches.
+  let scene
+  function sceneKey(d, seg) {
+    return runState({ ...d, state: { ...d.state, bri: 0 } }, seg)
+  }
+  function identifyScene(d) {
+    if (!scene) return
+    if (!d.info.live && !playing(d.state) && d.state.seg.length === 1 && scene.key === sceneKey(d))
+      return d.state.on ? scene.id : undefined
+    scene = undefined
+  }
   try {
     manual = JSON.parse(await readFile(file, 'utf8'))
   } catch (e) {
@@ -111,9 +122,12 @@ export async function lightOutput({
       d.state.seg.length !== 1 ||
       run.last !== runState(d)
     )
-      reject('The lights changed outside this playlist. Playback stopped.')
+      throw Object.assign(new Error('The lights changed outside this playlist. Playback stopped.'), {
+        status: 409,
+        code: 'RUN_CHANGED',
+      })
   }
-  async function apply(look, count, d, run, check) {
+  async function apply(look, count, d, run, check, sceneId) {
     if (d.info?.leds?.count !== count) reject('LED count changed. Refresh before applying.')
     if (look.blocks && repeatSize(look.blocks) > count)
       reject('Shorten the pattern so at least one full repeat fits on the lights.')
@@ -153,6 +167,7 @@ export async function lightOutput({
       )
         reject('WLED did not confirm these settings. Check the controller.', 502)
       if (run) run.last = runState({ ...d, state: result }, seg)
+      scene = sceneId && { id: sceneId, key: sceneKey({ ...d, state: result }) }
       await remember(null)
       return applied(d, d.effects[seg.fx], seg)
     }
@@ -202,6 +217,7 @@ export async function lightOutput({
     }
     await remember({ look, signature: signature(d, seg), count, off: false })
     if (run) run.last = runState({ ...d, state: { ...d.state, bri } }, seg)
+    scene = sceneId && { id: sceneId, key: sceneKey(d, seg) }
     return applied(d, 'Custom pattern', seg)
   }
   function controllable(d) {
@@ -274,6 +290,7 @@ export async function lightOutput({
   }
   return {
     owns,
+    identifyScene,
     drain: () => tail,
     describePlaylist: lists.describe,
     observe,
@@ -283,7 +300,7 @@ export async function lightOutput({
       await observe(d)
       return d
     },
-    apply: (look, count, check, run) =>
+    apply: (look, count, check, run, sceneId) =>
       serialize(async () => {
         check()
         if (run && !run.last) {
@@ -306,7 +323,13 @@ export async function lightOutput({
           if (!Number.isInteger(run.count) || run.count <= 0) reject('Check the LED count in WLED.')
           run.started = true
         }
-        return apply(look, run ? run.count : count, device, run, check)
+        return apply(look, run ? run.count : count, device, run, check, sceneId)
+      }),
+    confirmRun: (run, check) =>
+      serialize(async () => {
+        const d = await checkedRead()
+        check()
+        checkRun(d, run)
       }),
     turnOffRun: (run, check) =>
       serialize(async () => {
@@ -323,15 +346,21 @@ export async function lightOutput({
         check()
         return power(on, check)
       }),
-    brightness: (percent, check) =>
+    brightness: (percent, check, run) =>
       serialize(async () => {
-        const device = await read()
+        const device = await checkedRead()
         check()
+        if (run) checkRun(device, run)
         if (!device.state.on) reject('Turn on the lights first.')
         const bri = Math.round((percent * 255) / 100)
         const state = await wled({ bri, tt: 0, v: true })
-        if (state.bri !== bri) reject('WLED did not confirm the brightness.', 502)
-        return { ok: true }
+        if (!state.on || state.bri !== bri) reject('WLED did not confirm the brightness.', 502)
+        if (run) {
+          // Keep the ownership check strict for changes other than this dimmer write.
+          checkRun({ ...device, state: { ...state, bri: device.state.bri } }, run)
+          run.last = runState({ ...device, state })
+        }
+        return { ok: true, brightness: bri }
       }),
   }
 }

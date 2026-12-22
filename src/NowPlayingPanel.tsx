@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   LoaderCircle,
   RefreshCw,
@@ -13,6 +13,9 @@ import {
 } from 'lucide-react'
 import type { PixelFeed, useNowPlaying } from './useNowPlaying'
 import type { Controller, Playlist } from './model'
+import { Range } from './components'
+import { PlaybackBar, type ShowPlayer } from './useShowPlayer'
+import type { useController } from './useController'
 import './playing.css'
 
 function Strip({ feed, count }: { feed: PixelFeed; count: number }) {
@@ -107,72 +110,135 @@ export function PlaylistBar({
   )
 }
 
+// Keep drag previews local. Commit once on release and drop drafts when the
+// run, controller or page changes. A poll must never trigger a light write.
+function Dimmer({
+  controller,
+  dim,
+  player,
+  disabled,
+}: {
+  controller: Controller
+  dim: ReturnType<typeof useController>['dim']
+  player: ShowPlayer
+  disabled: boolean
+}) {
+  const [draft, setDraft] = useState<number>()
+  useEffect(() => {
+    function cancel() {
+      setDraft(undefined)
+    }
+    document.addEventListener('visibilitychange', cancel)
+    return () => document.removeEventListener('visibilitychange', cancel)
+  }, [])
+  const actual = Math.max(1, Math.round((controller.brightness * 100) / 255))
+  return (
+    <Range
+      title="Brightness"
+      min={1}
+      value={draft ?? actual}
+      icon={<Sun />}
+      change={setDraft}
+      disabled={disabled}
+      cancel={() => setDraft(undefined)}
+      commit={() => {
+        if (!disabled && draft !== undefined && draft !== actual && !document.hidden)
+          void dim(draft, player.status)
+        setDraft(undefined)
+      }}
+    />
+  )
+}
+
 export function NowPlayingPanel({
   feed,
   status,
   retry,
   children,
-}: ReturnType<typeof useNowPlaying> & { children: ReactNode }) {
+  controller,
+  offline,
+  settings,
+  explore,
+  power,
+  dim,
+  player,
+  sending,
+}: ReturnType<typeof useNowPlaying> &
+  Pick<ReturnType<typeof useController>, 'controller' | 'offline' | 'dim' | 'sending'> & {
+    children: ReactNode
+    settings: () => void
+    explore: () => void
+    power: ReactNode
+    player: ShowPlayer
+  }) {
   const { device, message, retrying } = status
+  const s = player.status
+  const scene = controller?.scene || (!controller?.playlist?.override && controller?.playlist?.current)
+  const title = controller
+    ? controller.on
+      ? scene || controller.effect
+      : 'Lights off'
+    : offline
+      ? 'Controller offline'
+      : 'Connecting…'
   return (
     <section aria-label="Now playing" className="playing-panel">
+      <div className="row between player-heading">
+        <h1 className="row">
+          <AudioLines />
+          Now playing
+        </h1>
+        {device && <span className="row feed-connected">Connected</span>}
+      </div>
       <div className="row between output-summary">
-        <div className="row output-name" role="status">
-          <div className={'player-symbol' + (device?.on ? ' lit' : '')}>
-            {device ? (
-              device.on ? (
-                <AudioLines />
-              ) : (
-                <Power />
-              )
-            ) : message ? (
-              <WifiOff />
-            ) : (
-              <LoaderCircle className="spin" />
-            )}
-          </div>
-          <div>
-            <h2>
-              {device
-                ? device.on
-                  ? device.playlist?.current || device.effect
-                  : 'Lights off'
-                : message
-                  ? retrying
-                    ? 'Reconnecting…'
-                    : 'Live feed unavailable'
-                  : 'Connecting…'}
-            </h2>
+        <div className="output-name" role="status">
+          <h2>{title}</h2>
+          {controller && (
             <p>
-              {device
-                ? (device.on && device.playlist?.current ? device.effect : 'WLED') +
-                  ' · ' +
-                  device.count +
-                  ' LEDs'
-                : message || 'Waiting for the first frame from WLED'}
+              {controller.on && scene ? controller.effect + ' · ' : ''}WLED · {controller.count} LEDs
             </p>
+          )}
+        </div>
+        {controller && !s.id && power}
+      </div>
+      {!controller && offline && (
+        <div className="player-problem">
+          <p>Preview designs on the house, or connect WLED in Settings to see live output.</p>
+          <div className="row">
+            <button className="primary" onClick={explore}>
+              Explore effects
+            </button>
+            <button className="outline" onClick={settings}>
+              Open settings
+            </button>
           </div>
         </div>
-        {device ? (
-          <div className="row output-stats">
-            <span className="row feed-connected">
-              <i className="status online" />
-              Connected
-            </span>
-            <span className="row output-brightness" title="Controller brightness">
-              <Sun />
-              {Math.round((device.brightness * 100) / 255)}%
-            </span>
-          </div>
-        ) : (
-          message && (
-            <button className="outline" onClick={retry}>
-              <RefreshCw />
-              Retry
-            </button>
-          )
-        )}
-      </div>
+      )}
+      {controller && message && (
+        <div className="player-problem">
+          <strong className="row">
+            <WifiOff />
+            {retrying ? 'Reconnecting…' : 'Live feed unavailable'}
+          </strong>
+          <p>{message}</p>
+          <button className="outline" onClick={retry}>
+            <RefreshCw />
+            Retry
+          </button>
+        </div>
+      )}
+      <PlaybackBar player={player} dashboard />
+      {children}
+      {controller?.on && (
+        <>
+          <Dimmer
+            key={[controller.targetId, s.runId, s.step].join('/')}
+            {...{ controller, dim, player }}
+            disabled={!!sending || player.busy || (!!s.id && (!s.ready || !!s.stopping || player.stale))}
+          />
+          {s.id && <small>Brightness applies to this scene only.</small>}
+        </>
+      )}
       {device && (
         <div className="output-strip">
           <Strip feed={feed} count={device.count} />
@@ -182,7 +248,6 @@ export function NowPlayingPanel({
           </div>
         </div>
       )}
-      {children}
     </section>
   )
 }
