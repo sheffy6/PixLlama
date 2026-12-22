@@ -33,11 +33,19 @@ export type Playlist = {
   next?: string
   seconds?: number
 }
-export type Controller = {
-  playlist: Playlist | null
+export type DeviceInfo = {
+  name: string
+  peek: boolean
+  rgbw: boolean
+  effects: number
+  ready: boolean
   version: string
   count: number
   segments: number
+}
+export type Controller = DeviceInfo & {
+  targetId: string
+  playlist: Playlist | null
   effect: string
   brightness: number
   on: boolean

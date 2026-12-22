@@ -25,13 +25,15 @@ Open [PixLlama on this computer](http://127.0.0.1:4173). A fresh install starts 
 
 ## Connect WLED
 
-Stop the server. Enter your controller’s base URL in the private file `.pixllama/controller-url` or set `WLED_URL` when starting PixLlama. Replace the example address with your own.
+Choose **Get started** on first launch or open **Settings → Connect WLED** later. Pick a nearby controller advertising WLED over Bonjour or enter a private IPv4 address or `.local` name. PixLlama checks the device on HTTP port 80 before you connect. The saved connection uses the checked IP. If your router changes that address, reconnect in Settings.
+
+For unattended setup, you can supply the controller’s base URL in the private file `.pixllama/controller-url` or set `WLED_URL` when starting PixLlama. Replace the example address with your own.
 
 ```sh
 WLED_URL=http://your-controller.local npm run dev
 ```
 
-The environment variable takes precedence. An empty `WLED_URL` forces preview only. Once connected, PixLlama uses the LED count reported by WLED. Applying designs requires one full-length, ungrouped segment without mirroring, offset, an external freeze or real-time input. Photo runs map onto that segment in wiring order.
+A selection in Settings (including Disconnect) takes precedence over the startup address. An empty `WLED_URL` always forces preview only. Once connected, PixLlama uses the LED count reported by WLED. Applying designs requires one full-length, ungrouped segment without mirroring, offset, an external freeze or real-time input. Photo runs map onto that segment in wiring order.
 
 | Control | What happens |
 | --- | --- |

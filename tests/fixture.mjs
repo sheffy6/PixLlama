@@ -35,6 +35,7 @@ export async function fixture({
   secure = false,
   playlist = false,
   ignoresFx = false,
+  setup = false,
 } = {}) {
   const writes = []
   const reads = []
@@ -156,7 +157,21 @@ export async function fixture({
       issuer: new X509Certificate(await readFile(cert)),
     }
   }
-  const studio = await createStudio({ dataDir, controller, tls })
+  const network = {
+    discover: async () => [{ name: 'Demo strip', address: 'demo.local' }],
+    async probe(address) {
+      if (![new URL(controller).host, 'demo.local'].includes(address))
+        throw Object.assign(new Error('No WLED response.'), { status: 502 })
+      const { details } = await import('../setup.mjs')
+      return { url: controller, info: details(device) }
+    },
+  }
+  const studio = await createStudio({
+    dataDir,
+    controller: setup ? undefined : controller,
+    tls,
+    network,
+  })
   const base = await listen(studio)
   const url = secure ? base.replace('http://127.0.0.1', 'https://localhost') : base
   return {

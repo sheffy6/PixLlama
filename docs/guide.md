@@ -2,6 +2,12 @@
 
 [Setup and installation](../README.md)
 
+## First launch
+
+Choose **Get started** to find WLED or enter its address manually. Check the LED count and firmware, then connect. Use the sample layout or add a photo and trace your own runs. **Explore the demo** skips setup. Existing projects open directly in the studio.
+
+Open the gear in **Settings** to see controller capabilities, change the connection, edit the layout, manage paired browsers or run setup again. Only owners and administrators can manage connections. Disconnecting leaves the lights as they are.
+
 ## Use the studio
 
 1. Open PixLlama on the computer running the server. To add an iPhone, see [Trusted devices](#trusted-devices).
@@ -49,13 +55,13 @@ PixLlama uses WLED's Solid, Solid Pattern or Solid Pattern Tri when the design f
 
 For phone pairing, the owner opens [PixLlama over HTTPS](https://localhost:4174) on the host computer. The server requires both a loopback connection and the localhost name for owner access. Anyone who can run software or open a browser on the host can manage the studio. Lock the computer when unattended. An administrator can invite and remove family and guest devices. Administrator invitations and administrator removal require local owner access through the server API.
 
-1. As owner or administrator, click the phone icon for **Trusted devices**. In a narrow window, open **Controller status** and choose **Trusted devices**.
+1. As owner or administrator, click the phone icon for **Trusted devices**. In a narrow window, open **Settings** and choose **Trusted devices**.
 2. For the local development certificate, expand **First time using HTTPS on iPhone?** before creating your first code. If Safari already trusts the certificate issuer, skip to step 3.
    - **Only on your own trusted devices**, download the public certificate and transfer it securely to your phone. Compare the SHA-256 fingerprint in the panel with the certificate details. Trusting this development authority is a device-wide decision. Its private key can sign certificates for other sites too. Never send the private key, bypass warnings or install an unfamiliar certificate. Avoid installing a development root on visitors’ devices.
    - Follow Apple’s steps to [install the profile](https://support.apple.com/en-us/102400) and [enable certificate trust](https://support.apple.com/en-us/102390). On iPhone open Settings → Profile Downloaded, then Settings → General → About → Certificate Trust Settings. If the certificate is already trusted, no changes are needed.
 3. Choose the level of access and click **Create pairing code**. Keep the dialog open. The QR code grants one browser access and expires after five minutes. Creating another code replaces the previous one. **Cancel pairing** invalidates it immediately.
 4. On the same Wi-Fi, scan with Camera, open in Safari, enter a recognizable device name and tap **Pair device**. Bookmark the HTTPS page after pairing. The server’s local network name is preferred. Try the IP address option if local names do not resolve. Each host and browser needs its own pairing.
-5. To revoke access, use **Remove** next to that browser. Revocation blocks new requests and closes its open Now Playing streams. A command already sent to the controller can still finish. A paired browser can also choose **Unpair** in Controller status or on the guest remote. Revoking a browser does not remove a manually installed trust profile.
+5. To revoke access, use **Remove** next to that browser. Revocation blocks new requests and closes its open Now Playing streams. A command already sent to the controller can still finish. A paired browser can also choose **Unpair** in Settings or on the guest remote. Revoking a browser does not remove a manually installed trust profile.
 
 | Role | Access | Duration |
 | --- | --- | --- |

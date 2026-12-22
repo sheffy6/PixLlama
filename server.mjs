@@ -9,6 +9,7 @@ import { resolve, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { validLook } from './src/catalog.mjs'
 import { lightOutput } from './controller.mjs'
+import { configuration, details } from './setup.mjs'
 import { createPeek } from './now-playing.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -72,7 +73,13 @@ function validateLayout(layout) {
   )
 }
 
-export async function createStudio({ dataDir = studioDirectory(), controller, dev = false, tls } = {}) {
+export async function createStudio({
+  dataDir = studioDirectory(),
+  controller,
+  dev = false,
+  tls,
+  network,
+} = {}) {
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   // A new installation stays in preview until the owner supplies a controller.
   if (controller === undefined) {
@@ -86,11 +93,13 @@ export async function createStudio({ dataDir = studioDirectory(), controller, de
   const trust = trustedDevices(dataDir)
   const hosts = tls?.hosts ?? []
   const projectFile = resolve(dataDir, 'studio.json')
-  let project
+  let project,
+    existing = true
   try {
     project = JSON.parse(await readFile(projectFile, 'utf8'))
   } catch (e) {
     if (e.code !== 'ENOENT') throw e
+    existing = false
     project = { revision: 0, layout: null, scenes: [] }
   }
   let saving = false
@@ -120,71 +129,91 @@ export async function createStudio({ dataDir = studioDirectory(), controller, de
       saving = false
     }
   }
-  async function wled(payload, presets = false) {
-    if (!controller) fail(503, 'Preview only. Set WLED_URL and restart PixLlama to connect your lights.')
-    const reconcile = presets ? null : peek.beginRequest()
-    try {
-      const endpoint = new URL(
-        controller + (presets ? '/presets.json' : payload ? '/json/state' : '/json'),
-      )
-      // macOS can wait several seconds for an IPv6 response from IPv4-only
-      // mDNS boards. Resolve each time so the address can change via DHCP.
-      if (endpoint.protocol === 'http:' && endpoint.hostname.endsWith('.local')) {
-        endpoint.hostname = (await lookup(endpoint.hostname, { family: 4 })).address
+  const setup = await configuration(dataDir, controller, existing, network)
+  async function target(controller) {
+    const targetId = randomUUID()
+    async function wled(payload, presets = false) {
+      if (!controller) fail(503, 'Preview only. Connect a controller in Settings or set WLED_URL.')
+      const reconcile = presets ? null : peek.beginRequest()
+      try {
+        const endpoint = new URL(
+          controller + (presets ? '/presets.json' : payload ? '/json/state' : '/json'),
+        )
+        // macOS can wait several seconds for an IPv6 response from IPv4-only
+        // mDNS boards. Resolve each time so the address can change via DHCP.
+        if (endpoint.protocol === 'http:' && endpoint.hostname.endsWith('.local')) {
+          endpoint.hostname = (await lookup(endpoint.hostname, { family: 4 })).address
+        }
+        const res = await fetch(endpoint, {
+          method: payload ? 'POST' : 'GET',
+          redirect: 'error',
+          signal: AbortSignal.timeout(4000),
+          ...(payload && {
+            body: JSON.stringify(payload),
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        })
+        if (!res.ok) throw new Error()
+        const data = await res.json()
+        reconcile?.(data, !!payload)
+        return data
+      } catch {
+        fail(
+          502,
+          payload
+            ? 'Could not confirm the change. Check WLED before retrying.'
+            : 'Cannot reach WLED. Check Wi-Fi and retry.',
+        )
       }
-      const res = await fetch(endpoint, {
-        method: payload ? 'POST' : 'GET',
-        redirect: 'error',
-        signal: AbortSignal.timeout(4000),
-        ...(payload && {
-          body: JSON.stringify(payload),
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      })
-      if (!res.ok) throw new Error()
-      const data = await res.json()
-      reconcile?.(data, !!payload)
-      return data
-    } catch {
-      fail(
-        502,
-        payload
-          ? 'Could not confirm the change. Check WLED before retrying.'
-          : 'Cannot reach WLED. Check Wi-Fi and retry.',
+    }
+    let reading
+    const read = () => (reading ??= wled().finally(() => (reading = null)))
+    const output = await lightOutput({ dataDir, wled, read, fetchPresets: () => wled(null, true) })
+    function describe(d, clock) {
+      const count = d.info?.leds?.count
+      if (
+        !Number.isInteger(count) ||
+        count <= 0 ||
+        !Array.isArray(d.state?.seg) ||
+        typeof d.state.on !== 'boolean' ||
+        (d.state.on && (!Number.isInteger(d.state.bri) || d.state.bri < 0 || d.state.bri > 255))
       )
+        fail(502, 'Unexpected WLED response.')
+      const first = d.state.seg[0]
+      let effect = d.effects?.[first?.fx] || 'WLED output'
+      if (d.info.live) effect = 'Real-time input'
+      else if (d.state.seg.length > 1) effect = d.state.seg.length + ' segments'
+      else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
+      return {
+        ...details(d),
+        targetId,
+        count,
+        segments: d.state.seg.length,
+        effect: typeof effect === 'string' ? effect : 'WLED output',
+        brightness: d.state.on ? d.state.bri : 0,
+        on: d.state.on,
+        reverse: !!first?.rev,
+        host: new URL(controller).host,
+        playlist: output.describePlaylist(d, clock),
+      }
+    }
+    const peek = createPeek({ controller, read: output.status, describe, observe: output.observe })
+    return { output, read, describe, peek, wled, targetId }
+  }
+  let active = await target(setup.initial)
+  let changing = false
+  async function changeController(url, persist) {
+    changing = true
+    try {
+      await active.output.drain()
+      const next = await target(url)
+      await persist()
+      active.peek.close()
+      active = next
+    } finally {
+      changing = false
     }
   }
-  let reading
-  const read = () => (reading ??= wled().finally(() => (reading = null)))
-  const output = await lightOutput({ dataDir, wled, read, fetchPresets: () => wled(null, true) })
-  function describe(d, clock) {
-    const count = d.info?.leds?.count
-    if (
-      !Number.isInteger(count) ||
-      count <= 0 ||
-      !Array.isArray(d.state?.seg) ||
-      typeof d.state.on !== 'boolean' ||
-      (d.state.on && (!Number.isInteger(d.state.bri) || d.state.bri < 0 || d.state.bri > 255))
-    )
-      fail(502, 'Unexpected WLED response.')
-    const first = d.state.seg[0]
-    let effect = d.effects?.[first?.fx] || 'WLED output'
-    if (d.info.live) effect = 'Real-time input'
-    else if (d.state.seg.length > 1) effect = d.state.seg.length + ' segments'
-    else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
-    return {
-      version: typeof d.info.ver === 'string' ? d.info.ver : 'unknown',
-      count,
-      segments: d.state.seg.length,
-      effect: typeof effect === 'string' ? effect : 'WLED output',
-      brightness: d.state.on ? d.state.bri : 0,
-      on: d.state.on,
-      reverse: !!first?.rev,
-      host: new URL(controller).host,
-      playlist: output.describePlaylist(d, clock),
-    }
-  }
-  const peek = createPeek({ controller, read: output.status, describe, observe: output.observe })
   const vite = dev
     ? await (
         await import('vite')
@@ -240,14 +269,26 @@ export async function createStudio({ dataDir = studioDirectory(), controller, de
           if (device) fail(409, 'This browser is already paired.')
           return json(trust.pair(await body(req, 1024), res))
         }
+        const selected = active
+        const { output, read, describe, peek, wled } = selected
         const check = () => {
+          if (selected !== active || (changing && post && path !== '/api/settings'))
+            fail(409, 'The controller changed. Refresh and try again.')
           if (!owner) trust.check(device)
         }
         check()
         const input = async (limit) => {
           const data = await body(req, limit)
           check()
+          if (data?.targetId && data.targetId !== selected.targetId)
+            fail(409, 'The controller changed. Refresh and try again.')
           return data
+        }
+        if (path === '/api/settings') {
+          if (!owner && device?.role !== 'admin')
+            fail(403, 'Only administrators can change controllers.')
+          if (get) return json(setup.summary())
+          if (post) return json(await setup.handle(await input(1024), check, changeController))
         }
         if (post && path === '/api/logout' && device) {
           trust.logout(device, res)

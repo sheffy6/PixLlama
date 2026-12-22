@@ -205,6 +205,7 @@ export async function lightOutput({ dataDir, wled, read, fetchPresets }) {
   }
   return {
     owns,
+    drain: () => tail,
     describePlaylist: lists.describe,
     observe,
     playlist: (action, id, check) => serialize(() => playlist(action, id, check)),

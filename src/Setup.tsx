@@ -1,0 +1,469 @@
+import { useEffect, useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronRight,
+  House,
+  ImagePlus,
+  LoaderCircle,
+  Radio,
+  RefreshCw,
+  Smartphone,
+  Spline,
+  Wifi,
+  WifiOff,
+} from 'lucide-react'
+import { api, defaults, sample, type Controller, type DeviceInfo, type Layout } from './model'
+import { Modal } from './components'
+import { Photo } from './Lights'
+import { Editor } from './Editor'
+import { TrustedDevices, SignOut, type Session } from './Devices'
+import './setup.css'
+
+type Config = { needsSetup: boolean; host: string; forcedPreview: boolean }
+type Candidate = { address: string; name: string }
+type Step = 'welcome' | 'settings' | 'controller' | 'layout' | 'ready' | 'pair' | 'photo' | 'trace'
+const demo = defaults(80, 98)
+
+export function useFirstRun(enabled: boolean) {
+  const [first, setFirst] = useState(false)
+  useEffect(() => {
+    if (!enabled) return
+    let active = true
+    api<Config>('settings')
+      .then((result) => {
+        if (active) setFirst(result.needsSetup)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [enabled])
+  return { first, finish: () => setFirst(false) }
+}
+
+function Specs({ info }: { info: DeviceInfo }) {
+  return (
+    <>
+      <div className="setup-specs">
+        <div>
+          <small>LEDs</small>
+          <strong>{info.count}</strong>
+        </div>
+        <div>
+          <small>Firmware</small>
+          <strong>{info.version}</strong>
+        </div>
+        <div>
+          <small>Segments</small>
+          <strong>{info.segments}</strong>
+        </div>
+      </div>
+      <p className="spec-line">
+        {info.rgbw ? 'RGBW' : 'RGB'} · {info.effects} effects ·{' '}
+        {info.peek ? 'Live preview available' : 'Peek unavailable'}
+      </p>
+      {!info.ready && (
+        <p className="setup-warning">
+          To apply designs, use one full-length, ungrouped segment in WLED and exit real-time input.
+        </p>
+      )}
+    </>
+  )
+}
+
+type Props = {
+  first: boolean
+  session: Session
+  controller?: Controller
+  checking: boolean
+  offline: string
+  refresh: () => void
+  layout: Layout
+  saveLayout: (layout: Layout) => Promise<void>
+  close: () => void
+}
+
+export function Setup({
+  first,
+  session,
+  controller,
+  checking,
+  offline,
+  refresh,
+  layout,
+  saveLayout,
+  close,
+}: Props) {
+  const manage = session.role === 'owner' || session.role === 'admin'
+  const [step, setStep] = useState<Step>(first ? 'welcome' : 'settings')
+  const [wizard, setWizard] = useState(first)
+  const [config, setConfig] = useState<Config>()
+  const [address, setAddress] = useState('')
+  const [devices, setDevices] = useState<Candidate[]>([])
+  const [searching, setSearching] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [candidate, setCandidate] = useState<DeviceInfo & { address: string }>()
+  const [scan, setScan] = useState(0)
+  const [sampleChoice, setSampleChoice] = useState(false)
+  const count = controller?.count ?? candidate?.count ?? 300
+
+  useEffect(() => {
+    if (manage)
+      api<Config>('settings')
+        .then(setConfig)
+        .catch((e) => setError(e.message))
+  }, [manage])
+  useEffect(() => {
+    if (step !== 'controller' || !manage || config?.forcedPreview) return
+    let alive = true
+    setSearching(true)
+    api<{ devices: Candidate[] }>('settings', { action: 'discover' })
+      .then((r) => {
+        if (alive) setDevices(r.devices)
+      })
+      .catch(() => {
+        if (alive) setDevices([])
+      })
+      .finally(() => {
+        if (alive) setSearching(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [step, scan, manage, config?.forcedPreview])
+  function go(next: Step) {
+    setError('')
+    setStep(next)
+  }
+  async function run(fn: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  function inspect(input: string) {
+    setCandidate(undefined)
+    setAddress(input)
+    run(async () => setCandidate(await api('settings', { action: 'probe', address: input })))
+  }
+  function save(action: 'connect' | 'disconnect' | 'finish') {
+    run(async () => {
+      const next = await api<Config>('settings', { action, address: candidate?.address })
+      setConfig(next)
+      if (action === 'finish') {
+        close()
+        return
+      }
+      refresh()
+      go(wizard ? 'layout' : 'settings')
+    })
+  }
+  function dismiss() {
+    if (busy) return
+    if (first && config?.needsSetup !== false) save('finish')
+    else close()
+  }
+  function back() {
+    if (!wizard) go('settings')
+    else if (step === 'controller') go('welcome')
+    else if (step === 'ready') go('layout')
+    else go(config?.forcedPreview ? 'welcome' : 'controller')
+  }
+  if (step === 'pair')
+    return <TrustedDevices session={session} close={() => go(wizard ? 'ready' : 'settings')} />
+  if (step === 'photo' || step === 'trace')
+    return (
+      <Editor
+        count={count}
+        upload={step === 'photo'}
+        layout={layout}
+        close={() => go(wizard ? 'layout' : 'settings')}
+        commit={async (d) => {
+          await saveLayout(d)
+          setSampleChoice(false)
+          go(wizard ? 'ready' : 'settings')
+        }}
+      />
+    )
+  const title = {
+    welcome: 'Welcome to PixLlama',
+    settings: 'Settings',
+    controller: 'Connect WLED',
+    layout: 'Map your lights',
+    ready: 'Your studio is ready',
+  }[step]
+  const preview = step === 'welcome' || step === 'layout' || step === 'ready'
+  const current = step === 'welcome' || sampleChoice ? sample : layout
+  const progress = step === 'controller' ? 1 : step === 'layout' ? 2 : 3
+  return (
+    <Modal key={step} title={title} kind={'setup-panel setup-' + step} close={dismiss}>
+      {wizard && step !== 'welcome' && (
+        <div className="setup-progress" aria-label={'Step ' + progress + ' of 3'}>
+          {[1, 2, 3].map((i) => (
+            <span key={i} className={i <= progress ? 'reached' : ''} />
+          ))}
+        </div>
+      )}
+      {preview && (
+        <div className="setup-image">
+          <Photo
+            layout={current}
+            count={count}
+            paused={matchMedia('(prefers-reduced-motion: reduce)').matches}
+            look={demo}
+          />
+          {step === 'welcome' && <img className="welcome-mark" src="/mark.svg" alt="" />}
+        </div>
+      )}
+      {step === 'welcome' && (
+        <>
+          <h3>See your lights before you switch them on.</h3>
+          <p>
+            Connect WLED, trace a photo and try a scene. Your lights stay as they are until you choose to
+            play or apply a design.
+          </p>
+          <button
+            className="primary setup-wide"
+            disabled={busy || !config}
+            onClick={() => go(config?.forcedPreview ? 'layout' : 'controller')}
+          >
+            Get started <ArrowRight />
+          </button>
+          <button className="setup-wide quiet" disabled={busy} onClick={() => save('finish')}>
+            Explore the demo
+          </button>
+        </>
+      )}
+      {step === 'settings' && (
+        <>
+          <div className="setup-device">
+            <div className="row">
+              {controller ? <Wifi /> : <WifiOff />}
+              <div className="spacer">
+                <strong>{controller?.name || 'WLED controller'}</strong>
+                <p>{controller?.host || config?.host || 'Preview only'}</p>
+              </div>
+              <button
+                className="icon"
+                aria-label="Refresh controller"
+                onClick={refresh}
+                disabled={checking}
+              >
+                <RefreshCw className={checking ? 'spin' : ''} />
+              </button>
+            </div>
+            {controller ? (
+              <>
+                <Specs info={controller} />
+                <p>On the lights · {controller.on ? controller.effect : 'Off'}</p>
+              </>
+            ) : (
+              <p>
+                {config?.host
+                  ? offline || 'Checking controller…'
+                  : config?.forcedPreview
+                    ? 'Preview is locked on this server.'
+                    : 'Use the editor with simulated lights or connect WLED.'}
+              </p>
+            )}
+            {manage && config && !config.forcedPreview && (
+              <div className="setup-buttons">
+                <button
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setCandidate(undefined)
+                    setAddress('')
+                    go('controller')
+                  }}
+                >
+                  {config.host ? 'Change controller' : 'Connect WLED'}
+                </button>
+                {config.host && (
+                  <button className="quiet" disabled={busy} onClick={() => save('disconnect')}>
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="setup-links">
+            <button onClick={() => go('trace')}>
+              <Spline />
+              Edit layout <small>{layout.paths.length} runs</small>
+              <ChevronRight />
+            </button>
+            <button onClick={() => go('photo')}>
+              <ImagePlus />
+              {layout.photo ? 'Change photo' : 'Upload photo'}
+              <ChevronRight />
+            </button>
+            {manage && (
+              <>
+                <button onClick={() => go('pair')}>
+                  <Smartphone />
+                  Trusted devices
+                  <ChevronRight />
+                </button>
+                <button
+                  onClick={() => {
+                    setWizard(true)
+                    go('welcome')
+                  }}
+                >
+                  <House />
+                  Run setup again
+                  <ChevronRight />
+                </button>
+              </>
+            )}
+          </div>
+          {session.role !== 'owner' && <SignOut />}
+        </>
+      )}
+      {step === 'controller' && (
+        <>
+          <p>
+            Choose a controller on the studio’s network. Checking a connection only reads its status.
+          </p>
+          <div className="setup-discovery">
+            <div className="row between">
+              <strong className="row">
+                {searching ? <LoaderCircle className="spin" /> : <Radio />}
+                {searching ? 'Finding WLED…' : 'Nearby controllers'}
+              </strong>
+              <button
+                className="icon"
+                aria-label="Search again"
+                disabled={searching || busy}
+                onClick={() => setScan((n) => n + 1)}
+              >
+                <RefreshCw />
+              </button>
+            </div>
+            {!searching && !devices.length && (
+              <p>No controllers found. Try the address shown in WLED.</p>
+            )}
+            {devices.map((d) => (
+              <button
+                className="setup-candidate"
+                key={d.address}
+                disabled={busy}
+                onClick={() => inspect(d.address)}
+              >
+                <Wifi />
+                <span>{d.name}</span>
+                <small>{d.address}</small>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              inspect(address)
+            }}
+          >
+            <label className="label" htmlFor="controller-address">
+              Controller address
+            </label>
+            <div className="row manual-address">
+              <input
+                type="text"
+                id="controller-address"
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="none"
+                placeholder="wled.local or local IP"
+                value={address}
+                disabled={busy}
+                onChange={(e) => {
+                  setCandidate(undefined)
+                  setError('')
+                  setAddress(e.target.value)
+                }}
+              />
+              <button className="outline" disabled={!address.trim() || busy}>
+                {busy ? <LoaderCircle className="spin" /> : 'Check'}
+              </button>
+            </div>
+          </form>
+          {candidate && (
+            <div className="setup-device">
+              <strong className="row">
+                <Check />
+                {candidate.name}
+              </strong>
+              <Specs info={candidate} />
+              <button className="primary setup-wide" disabled={busy} onClick={() => save('connect')}>
+                Connect controller <ArrowRight />
+              </button>
+            </div>
+          )}
+          {wizard && (
+            <button className="setup-wide quiet" disabled={busy} onClick={() => go('layout')}>
+              {config?.host ? 'Keep current controller' : 'Continue without lights'}
+            </button>
+          )}
+        </>
+      )}
+      {step === 'layout' && (
+        <>
+          <p>
+            Upload a photo and tap the corners in wiring order. Use a new run for each gap without
+            lights.
+          </p>
+          <button className="primary setup-wide" onClick={() => go('photo')}>
+            <ImagePlus />
+            Upload a photo
+          </button>
+          <button className="outline setup-wide" onClick={() => go('trace')}>
+            <Spline />
+            {layout.photo ? 'Edit current layout' : 'Try tracing the sample'}
+          </button>
+          <button
+            className="setup-wide quiet"
+            onClick={() => {
+              setSampleChoice(!layout.photo)
+              go('ready')
+            }}
+          >
+            {layout.photo ? 'Keep my layout' : 'Use sample house'}
+          </button>
+        </>
+      )}
+      {step === 'ready' && (
+        <>
+          <h3>{config?.host ? 'Connected to ' + config.host : 'Preview mode'}</h3>
+          <p>
+            {count} LEDs · {layout.paths.length} runs. Pair another browser with a single-use QR code
+            over HTTPS, or do it later in Settings.
+          </p>
+          <button className="outline setup-wide" onClick={() => go('pair')}>
+            <Smartphone />
+            Pair a device
+          </button>
+          <button className="primary setup-wide" disabled={busy} onClick={() => save('finish')}>
+            Open studio <ArrowRight />
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {step !== 'settings' && step !== 'welcome' && (
+        <button className="setup-back" disabled={busy} onClick={back}>
+          <ArrowLeft />
+          Back
+        </button>
+      )}
+    </Modal>
+  )
+}

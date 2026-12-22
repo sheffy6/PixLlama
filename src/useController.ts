@@ -49,7 +49,12 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     try {
       const data = await api<Controller>('controller')
       if (ticket !== version.current) return
-      if (!data.on || data.count !== device.current?.count || (data.playlist && !data.playlist.override))
+      if (
+        !data.on ||
+        data.targetId !== device.current?.targetId ||
+        data.count !== device.current?.count ||
+        (data.playlist && !data.playlist.override)
+      )
         stopLive()
       update(data)
       setOffline('')
@@ -116,15 +121,19 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     let failed = false
     try {
       if (action === 'pause' || action === 'resume') {
-        const data = await api<Controller>('playlist', { action, id: current.playlist?.id })
+        const data = await api<Controller>('playlist', {
+          action,
+          id: current.playlist?.id,
+          targetId: current.targetId,
+        })
         update(data)
         setOffline('')
         return
       }
       const state =
         action === 'power'
-          ? await api<Result>('power', { on })
-          : await api<Result>('apply', { look, count: current.count })
+          ? await api<Result>('power', { on, targetId: current.targetId })
+          : await api<Result>('apply', { look, count: current.count, targetId: current.targetId })
       update({
         ...current,
         on: state.on,
