@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { studioDirectory, loadTransport } from '../transport.mjs'
+import { studioDirectory, loadTransport, configuredPorts } from '../transport.mjs'
 import { workers } from './worker.mjs'
 import { demand, discover, prepare, parseTag } from './releases.mjs'
 
@@ -22,6 +22,7 @@ const files = [
   'studio.json',
   'devices.json',
   'admin-login.json',
+  'network.json',
   'automation-access.json',
   'controller-url',
   'controller-settings.json',
@@ -292,7 +293,13 @@ if (import.meta.main) {
   const dataDir = resolve(process.env.STUDIO_DATA_DIR || studioDirectory(base))
   const initial = { tag: 'v' + JSON.parse(readFileSync(join(base, 'package.json'))).version, seq: 0 }
   const ca = loadTransport().issuer?.toString()
-  const env = { ...process.env }
+  const ports = configuredPorts(dataDir)
+  const env = {
+    ...process.env,
+    PORT: String(ports.https),
+    HTTP_REDIRECT_PORT: String(ports.http),
+    PIXLLAMA_LOCAL_PORTS: ports.managed ? '0' : '1',
+  }
   if (!env.TLS_CERT) {
     const tls = join(studioDirectory(base), 'tls')
     Object.assign(env, {

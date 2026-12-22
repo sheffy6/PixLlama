@@ -60,9 +60,41 @@ npm run build
 npm start
 ```
 
-**For your own devices**, open [https://localhost:4174](https://localhost:4174) on the host or use an existing administrator browser. Choose **Settings → Admin sign-in** and set a password once. Open the displayed studio address on your phone or another browser on the same network and sign in. You can close the original tab. [Learn about sign-in and recovery](docs/guide.md#admin-sign-in).
+**For your own devices**, open [https://localhost:8443](https://localhost:8443) on the host or use an existing administrator browser. Choose **Settings → Admin sign-in** and set a password once. Open the displayed studio address on your phone or another browser on the same network and sign in. You can close the original tab. [Learn about sign-in and recovery](docs/guide.md#admin-sign-in).
 
 **For other people**, open **Trusted devices** and create a single-use QR code. **Family** can control lights and edit the photo, layout, scenes and playlists. **Guest** gets a temporary remote. Keep the admin password private. See the [pairing guide](docs/guide.md#trusted-devices) for certificate setup and revocation.
+
+### Network settings
+
+On a new local install, open [https://localhost:8443](https://localhost:8443) on the host. [http://localhost:8080](http://localhost:8080) redirects there. Upgrading an existing studio keeps its HTTPS port, usually 4174. Development mode stays on loopback HTTP at port 4173.
+
+Open **Settings → Network** to copy the HTTPS address or scan it with a phone. This QR code contains just the address. Use **Trusted devices** for pairing. Browsers may need to sign in again when switching to a new hostname.
+
+On the host, choose **Change ports**, save, then stop and restart `npm start`. Use two different ports from 1024 through 65535, or enter 0 to turn off the separate HTTP listener. The current address keeps working until restart. If a port becomes unavailable, use the environment overrides below to regain access and correct `network.json` in the studio data directory with the server stopped.
+
+#### Managed servers
+
+Setting a port in the service environment overrides local port settings. Older launchers installed before v0.1.2 also manage ports through the environment. Restart the service after changes.
+
+| Variable             | Purpose                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`               | HTTPS port. Use 443 for a dedicated server with permission to bind it.                                                    |
+| `HTTP_REDIRECT_PORT` | Optional HTTP redirect port. Set 80 for a bare hostname or 0 to disable. Defaults to off when ports are managed.          |
+| `HTTPS_ALIAS_PORT`   | Optional second HTTPS port to keep previous bookmarks, pairing links and automation URLs working.                         |
+| `STUDIO_HOST`        | Preferred DNS name or private IP for new links.                                                                           |
+| `STUDIO_ALIASES`     | Additional accepted names, separated by commas. Every name must resolve to this server and be covered by its certificate. |
+
+For example, to migrate an existing studio to `https://pixllama.local`, first configure DNS or mDNS for both names and issue a trusted certificate covering both names, `localhost` and any IP address you use. Then set the following service variables, substituting the previous name and port.
+
+```sh
+STUDIO_HOST=pixllama.local
+STUDIO_ALIASES=your-studio.local
+PORT=443
+HTTP_REDIRECT_PORT=80
+HTTPS_ALIAS_PORT=4174
+```
+
+Keep the service unprivileged. If the HTTP port is occupied, HTTPS stays available and **Network** reports the conflict. An HTTP visit to `/` or `/index.html` on either the redirect or HTTPS port keeps the hostname and drops query strings and fragments. Always use the original HTTPS link for pairing and the HTTPS API address for automation. PixLlama rejects API requests over HTTP.
 
 Keep PixLlama and WLED on a trusted local network. Anyone with local browser access on the host can manage PixLlama via `localhost`. Pairing protects PixLlama access only—direct access to WLED and HTTP traffic between the server and controller remain separate.
 
