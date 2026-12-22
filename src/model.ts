@@ -10,11 +10,32 @@ export type Effect = {
   sx: number
   ix: number
   colors?: string[]
+  meta?: {
+    labels: string[]
+    colors: string[]
+    palette: boolean
+    incompatible: boolean
+    matrix: boolean
+    audio: boolean
+    defaults: Record<string, number>
+  }
+  matrix?: boolean
+  unavailable?: boolean
 }
-export type Palette = { id: number; name: string; label: string; colors: string[] }
+export type Palette = {
+  id: number
+  name: string
+  label: string
+  colors: string[]
+  unavailable?: boolean
+}
 export const effects = catalog as Effect[]
 export const palettes = swatches as Palette[]
+export type Visibility = Record<'effects' | 'palettes', Record<string, boolean>>
 export type Look = {
+  native?: string
+  options?: { c1: number; c2: number; c3: number; o1: boolean; o2: boolean; o3: boolean }
+  paletteName?: string
   swatches?: string[]
   fx: number
   pal: number
@@ -51,6 +72,7 @@ export type ShowStatus = {
   repeats?: number
 }
 export type Studio = {
+  library?: Visibility
   playlists?: (Show & { id: string })[]
   layout: Layout | null
   revision: number
@@ -149,6 +171,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
       'Content-Type': 'application/json',
       ...studioHeaders(),
       ...(body && typeof body === 'object' && 'list' in body ? { 'X-Playlist': '1' } : {}),
+      ...(body && typeof body === 'object' && 'library' in body ? { 'X-Library': '1' } : {}),
       ...(body && typeof body === 'object' && 'layout' in body ? { 'X-Layout': '1' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,

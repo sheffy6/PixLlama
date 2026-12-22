@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type CSSProperties } from 'react'
+import { useState, useEffect, useRef, type ReactNode, type CSSProperties } from 'react'
 import {
   X,
   Check,
@@ -9,8 +9,11 @@ import {
   Bookmark,
   RotateCcw,
   SlidersHorizontal,
+  LibraryBig,
+  Search,
 } from 'lucide-react'
-import { effectOf, paletteOf, palettes, defaults, type Look } from './model'
+import type { Look, Effect, Palette } from './model'
+import { resolvePalette, makeLook, paletteSlots, withPalette } from './library'
 
 export function Brand() {
   return (
@@ -98,7 +101,7 @@ export function Range({
         </span>
         <span className="value">
           {value}
-          {max === 256 ? (value === 1 ? ' LED' : ' LEDs') : '%'}
+          {max === 256 ? (value === 1 ? ' LED' : ' LEDs') : max === 100 ? '%' : ''}
         </span>
       </span>
       <input
@@ -118,7 +121,8 @@ export function Range({
     </label>
   )
 }
-function Swatch({ colors }: { colors: string[] }) {
+export function Swatch({ colors }: { colors: string[] }) {
+  if (!colors.length) return <span className="swatch variable" aria-hidden />
   return (
     <span className="swatch" aria-hidden>
       {colors.map((c, i) => (
@@ -128,21 +132,43 @@ function Swatch({ colors }: { colors: string[] }) {
   )
 }
 export function Settings({
+  effect,
+  bank,
   look,
   setLook,
   save,
   openPalette,
 }: {
   look: Look
+  effect: Effect
+  bank: Palette[]
   setLook: (l: Look) => void
   save: () => void
   openPalette: () => void
 }) {
-  const effect = effectOf(look.fx)
-  const pal = paletteOf(look.pal)
-  const colorCount = effect.colors?.length || (look.pal === 2 ? 1 : look.pal === 5 ? 3 : 0)
-  const colors = look.colors.slice(0, colorCount)
-  const pattern = look.fx === 83 ? { min: 1, max: 256 } : {}
+  const meta = effect.meta
+  const pal = resolvePalette(look, bank)
+  const slots = paletteSlots(look.pal)
+  const colorLabels = look.colors.map(
+    (_, i) =>
+      meta?.colors[i] ||
+      (i < (effect.colors?.length || 0) || i < slots
+        ? !look.native && look.fx === 28
+          ? ['Lead', 'Base', 'Tail'][i]
+          : 'Color ' + (i + 1)
+        : ''),
+  )
+  const colorCount = colorLabels.filter(Boolean).length
+  const pattern = look.native ? { max: 255 } : look.fx === 83 ? { min: 1, max: 256 } : {}
+  const speed = look.native
+    ? meta?.labels[0]
+    : look.fx === 0
+      ? ''
+      : look.fx === 83
+        ? 'First color size'
+        : look.fx === 74
+          ? 'Fade speed'
+          : 'Speed'
   return (
     <aside>
       <div className="row between">
@@ -154,14 +180,15 @@ export function Settings({
           title="Reset effect settings"
           aria-label="Reset effect settings"
           className="icon"
-          onClick={() => setLook(defaults(look.fx))}
+          disabled={!!effect.unavailable}
+          onClick={() => setLook(makeLook(effect, bank))}
         >
           <RotateCcw />
         </button>
       </div>
       <p className="description">{effect.description}</p>
       <div className="settings">
-        {pal && look.fx !== 9 && (
+        {(look.native ? meta?.palette : effect.pal !== 0 && look.fx !== 9) && (
           <div className="palette">
             <div className="label">Color palette</div>
             <button
@@ -170,7 +197,7 @@ export function Settings({
               aria-label={'Color palette, ' + pal.label}
             >
               <span className="row">
-                <Swatch colors={colorCount ? colors : pal.colors} />
+                <Swatch colors={slots ? look.colors.slice(0, slots) : (look.swatches ?? pal.colors)} />
                 {pal.label}
               </span>
               <ChevronDown />
@@ -181,32 +208,25 @@ export function Settings({
           <div>
             <div className="label">{colorCount === 1 ? 'Light color' : 'Light colors'}</div>
             <div className="colors">
-              {colors.map((color, i) => (
-                <label key={i}>
-                  <i style={{ background: color }} />
-                  {colorCount === 1
-                    ? color.toUpperCase()
-                    : look.fx === 28
-                      ? ['Lead', 'Base', 'Tail'][i]
-                      : 'Color ' + (i + 1)}
-                  <input
-                    type="color"
-                    aria-label={
-                      colorCount === 1
-                        ? 'Light color'
-                        : look.fx === 28
-                          ? ['Lead', 'Base', 'Tail'][i]
-                          : 'Color ' + (i + 1)
-                    }
-                    value={color}
-                    onChange={(e) => {
-                      const next = [...look.colors]
-                      next[i] = e.target.value
-                      setLook({ ...look, colors: next })
-                    }}
-                  />
-                </label>
-              ))}
+              {look.colors.map(
+                (color, i) =>
+                  colorLabels[i] && (
+                    <label key={i}>
+                      <i style={{ background: color }} />
+                      {colorCount === 1 && !look.native ? color.toUpperCase() : colorLabels[i]}
+                      <input
+                        type="color"
+                        aria-label={colorCount === 1 && !look.native ? 'Light color' : colorLabels[i]}
+                        value={color}
+                        onChange={(e) => {
+                          const next = [...look.colors]
+                          next[i] = e.target.value
+                          setLook({ ...look, colors: next })
+                        }}
+                      />
+                    </label>
+                  ),
+              )}
             </div>
           </div>
         )}
@@ -217,9 +237,9 @@ export function Settings({
           value={look.bri}
           change={(bri) => setLook({ ...look, bri })}
         />
-        {look.fx !== 0 && (
+        {speed && (
           <Range
-            title={look.fx === 83 ? 'First color size' : look.fx === 74 ? 'Fade speed' : 'Speed'}
+            title={speed}
             icon={<Gauge />}
             {...pattern}
             value={look.sx}
@@ -235,6 +255,7 @@ export function Settings({
             change={(ix) => setLook({ ...look, ix })}
           />
         )}
+        {look.options && meta && <NativeOptions look={look} labels={meta.labels} change={setLook} />}
       </div>
       <button className="outline save" onClick={save}>
         <Bookmark />
@@ -244,31 +265,114 @@ export function Settings({
   )
 }
 
+function NativeOptions({
+  look,
+  labels,
+  change,
+}: {
+  look: Look
+  labels: string[]
+  change: (look: Look) => void
+}) {
+  const options = look.options!
+  const edit = (key: keyof typeof options, value: number | boolean) =>
+    change({ ...look, options: { ...options, [key]: value } })
+  return (
+    <>
+      {(['c1', 'c2', 'c3'] as const).map(
+        (key, i) =>
+          labels[i + 2] && (
+            <Range
+              key={key}
+              icon={<SlidersHorizontal />}
+              title={labels[i + 2]}
+              value={options[key]}
+              max={key === 'c3' ? 31 : 255}
+              change={(v) => edit(key, v)}
+            />
+          ),
+      )}
+      {(['o1', 'o2', 'o3'] as const).map(
+        (key, i) =>
+          labels[i + 5] && (
+            <label className="row between native-option" key={key}>
+              {labels[i + 5]}
+              <input
+                type="checkbox"
+                checked={options[key]}
+                onChange={(e) => edit(key, e.target.checked)}
+              />
+            </label>
+          ),
+      )}
+    </>
+  )
+}
+
 export function Palettes({
   look,
   choose,
   close,
+  palettes,
+  manage,
 }: {
   look: Look
   choose: (look: Look) => void
   close: () => void
+  palettes: Palette[]
+  manage: () => void
 }) {
+  const [query, setQuery] = useState('')
+  const options = palettes.filter((p) =>
+    (p.label + ' ' + p.name).toLowerCase().includes(query.trim().toLowerCase()),
+  )
   return (
-    <Modal title="Color palette" close={close}>
+    <Modal title="Color palette" kind="palette-picker" close={close}>
+      <button className="outline" onClick={manage}>
+        <LibraryBig />
+        Manage palettes
+      </button>
+      {palettes.length > 15 && (
+        <div className="search">
+          <Search />
+          <input
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+            }}
+            aria-label="Search palettes"
+            placeholder="Search palettes"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <button className="icon" aria-label="Clear search" onClick={() => setQuery('')}>
+              <X />
+            </button>
+          )}
+        </div>
+      )}
       <div className="palette-list">
-        {palettes.map((p) => (
+        {!options.length && (
+          <p>{query ? 'No matching palettes.' : 'Choose palettes to show in the Effect Library.'}</p>
+        )}
+        {options.map((p) => (
           <button
             className={'between ' + (p.id === look.pal ? 'chosen' : '')}
             key={p.id}
             onClick={() => {
-              const next = defaults(look.fx).colors
-              if (p.id === 5 || p.id === 2) next.splice(0, p.colors.length, ...p.colors)
-              choose({ ...look, pal: p.id, colors: next })
+              choose(withPalette(look, p))
               close()
             }}
           >
             <span className="row">
-              <Swatch colors={p.colors} />
+              <Swatch
+                colors={
+                  paletteSlots(p.id)
+                    ? withPalette(look, p).colors.slice(0, paletteSlots(p.id))
+                    : p.colors
+                }
+              />
               {p.label}
             </span>
             {p.id === look.pal ? (

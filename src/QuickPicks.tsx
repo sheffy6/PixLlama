@@ -2,21 +2,16 @@ import { useState } from 'react'
 import { Heart, Play } from 'lucide-react'
 import { Lights } from './Lights'
 import { Modal } from './components'
-import { defaults, effects, type Design, type Studio } from './model'
+import { type Look, type Design, type Studio } from './model'
 import type { ShowPlayer } from './useShowPlayer'
 import type { useController } from './useController'
 
 type Pick = { kind: 'Playlist' | 'Scene' | 'Effect'; id: string; name: string; look: Design }
-const suggestions: Pick[] = effects.map(({ id, name }) => ({
-  kind: 'Effect',
-  id: String(id),
-  name,
-  look: defaults(id),
-}))
 const keyOf = (item: Pick) => item.kind + '-' + item.id
 const storageKey = 'pixllama-pins'
 
 export function QuickPicks({
+  entries,
   studio,
   favorite,
   heart,
@@ -28,6 +23,7 @@ export function QuickPicks({
   editing,
   paused,
 }: {
+  entries: { name: string; look: Look }[]
   studio: Studio
   favorite: number[]
   heart: (id: number) => void
@@ -39,6 +35,12 @@ export function QuickPicks({
   editing: boolean
   paused: boolean
 }) {
+  const suggestions: Pick[] = entries.map(({ name, look }) => ({
+    name,
+    look,
+    id: String(look.fx),
+    kind: 'Effect',
+  }))
   const [pins, setPins] = useState<string[]>(() => JSON.parse(localStorage.getItem(storageKey) || '[]'))
   const playlists: Pick[] = (studio.playlists || []).map(({ id, name, cues }) => ({
     kind: 'Playlist',

@@ -1,6 +1,6 @@
 import { validPattern, nativePattern } from './pattern.mjs'
-// Native WLED 16 names and IDs. Only effects with a corresponding simulator
-// are offered. col[1] is the background for effects that use a palette.
+// Recommended WLED effects with local simulators. Additional effects are
+// discovered from the connected controller and labeled live only.
 export const effects = [
   [
     80,
@@ -281,38 +281,209 @@ export const palettes = [
     .map((c) => '#' + c),
 }))
 
+// WLED identifies resources by slot. Retain the original name as well so a
+// firmware change cannot silently reassign a saved design or visibility rule.
+const byte = (n) => Number.isInteger(n) && n >= 0 && n <= 255
+const named = (s) =>
+  typeof s === 'string' &&
+  !!s.trim() &&
+  s.length <= 80 &&
+  !/[\x00-\x1f\x7f]/.test(s) &&
+  !/^(RSVD|reserved)$/i.test(s.trim())
+
+export function validVisibility(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2)
+    return false
+  return ['effects', 'palettes'].every((kind) => {
+    const group = value[kind]
+    return (
+      group &&
+      typeof group === 'object' &&
+      !Array.isArray(group) &&
+      Object.keys(group).length <= 512 &&
+      Object.entries(group).every(([key, flag]) => {
+        const i = key.indexOf(':')
+        return (
+          i > 0 &&
+          byte(Number(key.slice(0, i))) &&
+          /^\d+$/.test(key.slice(0, i)) &&
+          named(key.slice(i + 1)) &&
+          typeof flag === 'boolean'
+        )
+      })
+    )
+  })
+}
+
+// Parse only display labels, compatibility flags and numeric defaults. Never
+// replay metadata as commands or let it set segment geometry, power or timing.
+export function effectMetadata(text) {
+  if (typeof text !== 'string' || text.length > 1024) return
+  const [params = '', colors = '', palette = '', flags = '', init = ''] = text.split(';')
+  const labels = (raw, fallback) => {
+    const parts = raw.split(',')
+    return fallback.map((label, i) => (parts[i] === '!' ? label : (parts[i] || '').trim().slice(0, 45)))
+  }
+  const defaults = {}
+  for (const part of (flags.includes('=') ? flags : init).split(',')) {
+    const match = /^(sx|ix|pal|c[123]|o[123])=(\d{1,3})$/.exec(part)
+    if (match && byte(+match[2])) defaults[match[1]] = +match[2]
+  }
+  return {
+    labels: labels(text ? params : '!,!', [
+      'Speed',
+      'Intensity',
+      'Custom 1',
+      'Custom 2',
+      'Custom 3',
+      'Option 1',
+      'Option 2',
+      'Option 3',
+    ]),
+    colors: labels(text ? colors : '!,!,!', ['Color 1', 'Color 2', 'Color 3']),
+    palette: !text || !!palette,
+    audio: /[vf]/.test(flags),
+    matrix: flags.includes('2'),
+    incompatible: /[23]/.test(flags) && !flags.includes('1') && !flags.includes('='),
+    defaults,
+  }
+}
+
+export function paletteColors(stops) {
+  if (
+    !Array.isArray(stops) ||
+    stops.length < 2 ||
+    stops.length > 32 ||
+    !stops.every((c) => Array.isArray(c) && c.length === 4 && c.every(byte))
+  )
+    return
+  return stops.map(
+    (c) =>
+      '#' +
+      c
+        .slice(1)
+        .map((n) => n.toString(16).padStart(2, '0'))
+        .join(''),
+  )
+}
+
+export function discoverLibrary(device, metadata, bank) {
+  const extraEffects = [],
+    extraPalettes = []
+  const missingEffects = effects.filter((e) => device.effects?.[e.id] !== e.name).map((e) => e.id)
+  const missingPalettes = palettes.filter((p) => device.palettes?.[p.id] !== p.name).map((p) => p.id)
+  const paletteIds = new Set()
+  for (let id = 0; id < 256; id++) {
+    const name = device.palettes?.[id] || (id >= 128 && bank.has(id) ? 'Custom ' + id : '')
+    if (!named(name)) continue
+    const colors = id <= 5 ? [] : (bank.get(id) ?? [])
+    if (id >= 128 && !colors.length) continue
+    paletteIds.add(id)
+    if (palettes.some((p) => p.id === id && p.name === name)) continue
+    extraPalettes.push({ id, name, label: name.replace(/^\* /, ''), colors })
+  }
+  for (let id = 0; id < 256; id++) {
+    const name = device.effects?.[id]
+    const meta = effectMetadata(metadata?.[id])
+    if (!named(name) || !meta || effects.some((e) => e.id === id && e.name === name)) continue
+    const { defaults: d } = meta
+    extraEffects.push({
+      id,
+      name,
+      meta,
+      category: 'WLED',
+      description: meta.incompatible
+        ? 'Requires a matrix.'
+        : meta.audio
+          ? 'Audio reactive. Use a WLED audio source or sound simulation.'
+          : 'Runs on WLED. See the output in Now playing.',
+      pal: meta.palette && paletteIds.has(d.pal) ? d.pal : 0,
+      sx: d.sx ?? 128,
+      ix: d.ix ?? 128,
+      secondary: meta.labels[1],
+    })
+  }
+  const matrixEffects = effects.filter((e) => effectMetadata(metadata?.[e.id])?.matrix).map((e) => e.id)
+  return { extraEffects, extraPalettes, missingEffects, missingPalettes, matrixEffects }
+}
+
+export function nativeOptions(defaults, segment = {}) {
+  const value = (key, fallback) => segment[key] ?? defaults[key] ?? fallback
+  return {
+    c1: value('c1', 128),
+    c2: value('c2', 128),
+    c3: Math.min(31, value('c3', 16)),
+    o1: !!value('o1', 0),
+    o2: !!value('o2', 0),
+    o3: !!value('o3', 0),
+  }
+}
+
+function validOptions(opts) {
+  return (
+    opts &&
+    typeof opts === 'object' &&
+    Object.keys(opts).length === 6 &&
+    byte(opts.c1) &&
+    byte(opts.c2) &&
+    byte(opts.c3) &&
+    opts.c3 <= 31 &&
+    [opts.o1, opts.o2, opts.o3].every((v) => typeof v === 'boolean')
+  )
+}
+
 export function validLook(d, allowCustom = false) {
-  if (d && typeof d === 'object' && 'blocks' in d) return !('fx' in d) && validPattern(d)
+  if (d && typeof d === 'object' && 'blocks' in d)
+    return (
+      !('fx' in d || 'native' in d || 'options' in d || 'paletteName' in d || 'swatches' in d) &&
+      validPattern(d)
+    )
   const effect = effects.find((e) => e.id === d?.fx)
-  const custom =
-    allowCustom &&
-    Number.isInteger(d?.pal) &&
-    d.pal >= 128 &&
-    d.pal <= 255 &&
+  const native = d?.native !== undefined
+  if (
+    native &&
+    (!byte(d.fx) || !named(d.native) || effect?.name === d.native || !validOptions(d.options))
+  )
+    return false
+  if (!native && (!effect || d.options !== undefined)) return false
+  const sampled =
     Array.isArray(d.swatches) &&
-    d.swatches.length > 1 &&
+    d.swatches.length >= 2 &&
     d.swatches.length <= 32 &&
     d.swatches.every((v) => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v))
-  if (d?.swatches !== undefined && !custom) return false
+  const expanded = d.paletteName !== undefined
+  const custom = byte(d.pal) && d.pal >= 128 && sampled && (allowCustom || expanded)
+  if (
+    expanded &&
+    (!named(d.paletteName) ||
+      !byte(d.pal) ||
+      (d.pal >= 128 && !custom) ||
+      palettes.some((p) => p.id === d.pal && p.name === d.paletteName))
+  )
+    return false
+  if (d.swatches !== undefined && !custom && !(expanded && sampled)) return false
   const pct = (n) => Number.isInteger(n) && n >= 0 && n <= 100
   const size = (n) => Number.isInteger(n) && n >= 1 && n <= 256
   return (
-    !!effect &&
     pct(d.bri) &&
     d.bri > 0 &&
-    (d.fx === 83 ? size(d.sx) && size(d.ix) : pct(d.sx) && pct(d.ix)) &&
-    (effect.pal === 0
-      ? d.pal === 0
-      : d.fx === 9
-        ? d.pal === 11
-        : custom || palettes.some((p) => p.id === d.pal)) &&
+    (native
+      ? byte(d.sx) && byte(d.ix)
+      : d.fx === 83
+        ? size(d.sx) && size(d.ix)
+        : pct(d.sx) && pct(d.ix)) &&
+    (!native && effect.pal === 0
+      ? d.pal === 0 && !expanded
+      : !native && d.fx === 9
+        ? d.pal === 11 && !expanded
+        : (native && d.pal === 0) || expanded || custom || palettes.some((p) => p.id === d.pal)) &&
     Array.isArray(d.colors) &&
     d.colors.length === 3 &&
     d.colors.every((v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v))
   )
 }
 
-export function nativeState(d, device, ownPixels = false, allowCustom = false) {
+export function nativeState(d, device, ownPixels = false, allowCustom = false, metadata) {
   if (!validLook(d, allowCustom)) throw new Error('Invalid effect settings.')
   const seg = device.state.seg
   const count = device.info.leds.count
@@ -335,10 +506,18 @@ export function nativeState(d, device, ownPixels = false, allowCustom = false) {
   const fx = blocks ? nativePattern(blocks) : d.fx
   if (fx === null) return null
   const pal = blocks ? 0 : d.pal
-  const name = fx === 84 ? 'Solid Pattern Tri' : effects.find((e) => e.id === fx).name
+  const name =
+    (!blocks && d.native) || (fx === 84 ? 'Solid Pattern Tri' : effects.find((e) => e.id === fx).name)
+  if (!blocks && d.native) {
+    const meta = effectMetadata(metadata?.[fx])
+    if (!meta || meta.incompatible || (!meta.palette && pal))
+      throw new Error('This effect is unavailable for a strip. Refresh the Effect Library.')
+  }
+  const paletteName = (!blocks && d.paletteName) || palettes.find((p) => p.id === pal)?.name
   if (
-    device.effects[fx] !== name ||
-    (pal && !d.swatches && device.palettes[pal] !== palettes.find((p) => p.id === pal).name)
+    device.effects?.[fx] !== name ||
+    (pal >= 128 && d.paletteName && d.paletteName !== (device.palettes?.[pal] || 'Custom ' + pal)) ||
+    (pal < 128 && (pal || (!blocks && d.paletteName)) && device.palettes?.[pal] !== paletteName)
   )
     throw new Error('This WLED version doesn’t include the selected effect or palette.')
   const colors = blocks ? [0, 1, 2].map((i) => blocks[i]?.color ?? '#000000') : d.colors
@@ -353,8 +532,8 @@ export function nativeState(d, device, ownPixels = false, allowCustom = false) {
     sx = fx === 83 ? blocks[0].length - 1 : 0
     ix = fx === 84 ? (blocks[0].length - 1) * 32 : fx === 83 ? blocks[1].length - 1 : 0
   } else {
-    sx = fx === 83 ? d.sx - 1 : byte(d.sx)
-    ix = fx === 83 ? d.ix - 1 : byte(d.ix)
+    sx = d.native ? d.sx : fx === 83 ? d.sx - 1 : byte(d.sx)
+    ix = d.native ? d.ix : fx === 83 ? d.ix - 1 : byte(d.ix)
   }
   return {
     on: true,
@@ -372,9 +551,16 @@ export function nativeState(d, device, ownPixels = false, allowCustom = false) {
         sx,
         ix,
         ...(ownPixels && { frz: false }),
-        o1: false,
-        o2: false,
-        o3: false,
+        ...(!blocks && d.native
+          ? {
+              c1: d.options.c1,
+              c2: d.options.c2,
+              c3: d.options.c3,
+              o1: d.options.o1,
+              o2: d.options.o2,
+              o3: d.options.o3,
+            }
+          : { o1: false, o2: false, o3: false }),
       },
     ],
   }
