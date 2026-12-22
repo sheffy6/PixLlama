@@ -17,12 +17,13 @@ import {
 } from 'lucide-react'
 import { api, studioHeaders, unpaired } from './model'
 import { Brand, Modal, Range } from './components'
+import { AdminLogin } from './AdminLogin'
 import './devices.css'
 
 type Role = 'family' | 'guest' | 'admin'
-type Device = { id: string; role: Role; name: string; created: number; expires: number }
+type Device = { id: string; role: Role; name: string; created: number; expires: number; login?: boolean }
 export type Session = { role: 'owner' } | Device
-type AccessState = Session | { role: 'unpaired' }
+type AccessState = Session | { role: 'unpaired'; adminLogin: boolean }
 type DeviceList = { devices: Device[]; pending: string | null; urls: string[]; issuer?: string }
 type Invite = { id: string; urls: string[]; expires: number }
 const label = (role: Role) => ({ family: 'Family', guest: 'Guest', admin: 'Administrator' })[role]
@@ -157,8 +158,10 @@ export function TrustedDevices({ close, session }: { close: () => void; session:
       {removing ? (
         <>
           <p>
-            <strong>{removing.name}</strong> will lose access immediately. You can pair it again with a
-            new QR code.
+            <strong>{removing.name}</strong> will lose access immediately.{' '}
+            {removing.login
+              ? 'It can sign in again with the admin password.'
+              : 'You can pair it again with a new QR code.'}
           </p>
           <div className="row modal-actions">
             <button className="outline" disabled={busy} onClick={() => setRemoving(undefined)}>
@@ -263,10 +266,10 @@ export function TrustedDevices({ close, session }: { close: () => void; session:
                 <div className="device-text">
                   <strong>{device.name}</strong>
                   <p>
-                    {label(device.role)} · Until {date(device.expires)}
+                    {device.login ? 'Admin sign-in' : label(device.role)} · Until {date(device.expires)}
                   </p>
                 </div>
-                {(session.role === 'owner' || device.role !== 'admin') && (
+                {(session.role === 'owner' || device.role !== 'admin' || device.login) && (
                   <button
                     className="remove"
                     aria-label={'Remove ' + device.name}
@@ -345,7 +348,7 @@ export function TrustedDevices({ close, session }: { close: () => void; session:
   )
 }
 
-export function SignOut() {
+export function SignOut({ login = false }: { login?: boolean }) {
   const [confirm, setConfirm] = useState(false)
   useEffect(() => {
     if (!confirm) return
@@ -358,7 +361,7 @@ export function SignOut() {
       <button
         className="outline"
         onClick={async () => {
-          if (!confirm) {
+          if (!confirm && !login) {
             setConfirm(true)
             return
           }
@@ -371,7 +374,7 @@ export function SignOut() {
         }}
       >
         {confirm ? <Check /> : <LogOut />}
-        {confirm ? 'Confirm unpair' : 'Unpair'}
+        {login ? 'Sign out' : confirm ? 'Confirm unpair' : 'Unpair'}
       </button>
       {error && <p role="alert">{error}</p>}
     </>
@@ -411,34 +414,48 @@ export function Access({ children }: { children: (session: Session) => ReactNode
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
+    let request = 0
+    const refresh = () => {
+      const ticket = ++request
+      api<AccessState>('session')
+        .then((result) => {
+          if (ticket !== request) return
+          if (result.role !== 'unpaired') setCode(null)
+          setSession(result)
+        })
+        .catch((e) => {
+          if (ticket === request) setError(e.message)
+        })
+    }
     const lock = () => {
       setCode(null)
-      setSession({ role: 'unpaired' })
+      setSession(undefined)
       setName('')
       setError('')
+      refresh()
     }
     window.addEventListener('studio-unpaired', lock)
-    let current = true
-    api<AccessState>('session')
-      .then((result) => {
-        if (!current) return
-        if (result.role !== 'unpaired') setCode(null)
-        setSession(result)
-      })
-      .catch((e) => setError(e.message))
+    refresh()
     return () => {
-      current = false
+      request++
       window.removeEventListener('studio-unpaired', lock)
     }
   }, [])
   useEffect(() => {
-    if (!session || session.role === 'owner' || session.role === 'unpaired') return
+    if (!session || session.role === 'owner') return
     let current = true
     const check = async () => {
       if (document.hidden) return
       try {
         const state = await api<AccessState>('session')
-        if (current && (state.role === 'unpaired' || state.role === 'owner' || state.id !== session.id))
+        if (!current) return
+        if (session.role === 'unpaired') {
+          if (state.role !== 'unpaired') {
+            setCode(null)
+            setError('')
+            setSession(state)
+          } else if (state.adminLogin !== session.adminLogin) setSession(state)
+        } else if (state.role === 'unpaired' || state.role === 'owner' || state.id !== session.id)
           unpaired()
       } catch {
         /* Offline. The server checks every request independently. */
@@ -446,10 +463,12 @@ export function Access({ children }: { children: (session: Session) => ReactNode
     }
     const timer = setInterval(check, 10000)
     document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
     return () => {
       current = false
       clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('focus', check)
     }
   }, [session])
   if (!session)
@@ -470,10 +489,21 @@ export function Access({ children }: { children: (session: Session) => ReactNode
     )
   if (session.role === 'guest') return <Remote device={session} />
   if (session.role !== 'unpaired') return children(session)
+  const signIn = session.adminLogin && !pairingCode
   return (
     <AccessCard>
-      <div className="access-symbol">{pairingCode ? <ShieldCheck /> : <LockKeyhole />}</div>
-      <h1>{pairingCode ? 'Pair this device' : 'Pairing required'}</h1>
+      {!signIn && <div className="access-symbol">{pairingCode ? <ShieldCheck /> : <LockKeyhole />}</div>}
+      {signIn ? (
+        <AdminLogin
+          complete={async () => {
+            const state = await api<AccessState>('session')
+            if (state.role !== 'admin') throw new Error('Allow cookies and sign in again.')
+            setSession(state)
+          }}
+        />
+      ) : (
+        <h1>{pairingCode ? 'Pair this device' : 'Pairing required'}</h1>
+      )}
       {pairingCode ? (
         <form
           onSubmit={async (event) => {
@@ -512,10 +542,29 @@ export function Access({ children }: { children: (session: Session) => ReactNode
           </button>
         </form>
       ) : (
-        <p>
-          On an administrator’s device, open <strong>Trusted devices</strong> and create a new pairing
-          code. Scan it with this device on the same Wi-Fi.
-        </p>
+        !signIn && (
+          <>
+            <p>
+              On an administrator’s device, open <strong>Trusted devices</strong> and create a new
+              pairing code. Scan it with this device on the same Wi-Fi.
+            </p>
+            <p className="admin-hint">
+              Already an administrator? On a trusted browser, open Settings → Admin sign-in to set a
+              password for other devices.
+            </p>
+          </>
+        )
+      )}
+      {pairingCode && session.adminLogin && (
+        <button
+          className="quiet full"
+          onClick={() => {
+            setCode(null)
+            setError('')
+          }}
+        >
+          Sign in as administrator
+        </button>
       )}
       {error && <p role="alert">{error}</p>}
     </AccessCard>

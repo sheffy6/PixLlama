@@ -21,6 +21,7 @@ const day = 86400000
 const files = [
   'studio.json',
   'devices.json',
+  'admin-login.json',
   'automation-access.json',
   'controller-url',
   'controller-settings.json',

@@ -10,7 +10,7 @@ Open **Settings** with the gear icon to inspect controller capabilities, change 
 
 ## Using the editor
 
-1. Open PixLlama on the computer running the server. To add a phone or another browser, see [Trusted devices](#trusted-devices).
+1. Open PixLlama on the computer running the server. To use your own phone or another browser, see [Admin sign-in](#admin-sign-in).
 2. Choose **Upload photo** and select a picture of your house. A straight-on photo around dusk gives the best results. Your browser creates a scaled JPEG. If it can’t decode the image, try a JPEG or PNG.
 3. Tap corners in wiring order. Drag a handle to reposition it. Use **New run** for a gap without LEDs and **Undo** to reverse a step. Zoom in to trace tight corners. If the first light is at the other end, choose **Reverse** to flip the preview wiring order. Enter the approximate center-to-center spacing in inches to estimate the lit length (excluding gaps). Save the layout when finished.
 4. Pick an effect under **Effects** or open **Patterns**. On mobile, use **Controls** to adjust effect settings. Pattern controls appear below the LED strip. Hearts mark browser-local favorites. **Save scene** stores the design and its brightness on the PixLlama server for all paired devices.
@@ -73,9 +73,32 @@ Enter your LED spacing under **Edit layout** to enable inches and feet. Lengths 
 
 PixLlama uses WLED’s Solid, Solid Pattern, or Solid Pattern Tri when the design fits. Other patterns use [individual LED control](https://kno.wled.ge/interfaces/json-api/#per-segment-individual-led-control) in batches, which holds those colors on a frozen segment in WLED. Applying a native effect in PixLlama releases that hold. PixLlama remembers the last custom pattern in `.pixllama/pixel-state.json` so it can restore it when you cycle power from PixLlama. After a controller restart or changes from another app, you may need to reapply a saved scene.
 
+## Admin sign-in
+
+PixLlama has one optional local admin password. There is no default password. Use a trusted HTTPS connection on your local network. For certificate setup on iPhone, see [Trusted devices](#trusted-devices).
+
+1. On the server, open [PixLlama over HTTPS](https://localhost:4174), or use a browser already paired as an administrator. Choose **Admin sign-in** at the end of setup or in **Settings**.
+2. Set a unique password of 15 to 128 characters. Save it in your password manager. Keep your existing administrator pairing as a backup.
+3. Open the **Studio address** shown after saving on your other browser or phone. Bookmark that address. Enter the password and select **Sign in**. If the browser already has Family or Guest access, use a separate browser profile or **Unpair** it first.
+4. Sign-in lasts up to 12 hours by default. Choose **Remember this browser for 30 days** only on a personal device. Give it a recognizable name. You can close the original browser. Private browsing, clearing cookies or changing the hostname can require another sign-in.
+
+**Settings → Sign out** ends this browser’s password session. Use **Trusted devices → Remove** to end another session. Someone with the password can sign in again. Changing the password in **Settings → Admin sign-in** requires the current password and ends all password sessions. QR pairings and automation tokens stay active. Revoke those separately if needed.
+
+### Forgot the password?
+
+Only the server owner can reset it. From a shell on the machine or container running PixLlama, run the following command with the path to your trusted certificate authority and the correct local port. This disables password sign-in and signs out password sessions immediately. It preserves QR pairings and your lighting project.
+
+```sh
+curl -4fsS --cacert /path/to/issuer.pem \
+  -H 'X-PixLlama: studio' -H 'Content-Type: application/json' \
+  -d '{"action":"reset"}' https://localhost:4174/api/admin-password
+```
+
+Use an existing paired administrator browser or the local owner page to set a new password. On a headless server without a paired administrator, the owner can create a one-time administrator link by using the same command with `-d '{"role":"admin"}'` and the path `/api/invite`. Open one of the returned URLs in a trusted browser within five minutes. Keep that link private.
+
 ## Trusted devices
 
-For phone pairing, the owner opens [PixLlama over HTTPS](https://localhost:4174) on the host computer. The server requires both a loopback connection and the `localhost` hostname for owner access. Anyone who can run software or open a browser on the host can manage PixLlama, so lock the computer when unattended. An administrator can invite and remove family and guest devices; creating or removing administrators requires local owner access through the server API.
+The server requires both a loopback connection and the `localhost` hostname for HTTPS owner access. Anyone who can run software or open a browser on the host can manage PixLlama, so lock the computer when unattended. An administrator can invite and remove family and guest devices. Only the local owner can issue an administrator QR pairing or revoke another paired administrator.
 
 1. As owner or administrator, click the phone icon for **Trusted devices**. In a narrow window, open **Settings** and choose **Trusted devices**.
 2. For a local development certificate on iOS, expand **First time using HTTPS on iPhone or iPad?** before creating your first code. If your browser already trusts the certificate issuer, skip to step 3.
@@ -85,17 +108,19 @@ For phone pairing, the owner opens [PixLlama over HTTPS](https://localhost:4174)
 4. On the same Wi-Fi, scan the QR code, open the link in your browser, enter a recognizable device name, and tap **Pair device**. Bookmark the HTTPS page after pairing. The server’s local network name is preferred; try the IP address option if `.local` names don’t resolve. Each host and browser needs its own pairing.
 5. To revoke access, choose **Remove** next to that device. Revocation blocks new requests and closes its open **Now playing** streams (a command already sent to the controller can still finish). A paired browser can also choose **Unpair** in Settings or on the guest remote. Revoking a browser doesn’t remove a manually installed trust profile.
 
-| Role          | Access                                                                                                                               | Duration       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
-| Owner         | All PixLlama functions and device management on the server                                                                           | Local access   |
-| Administrator | Family permissions plus controller settings, automation, and family and guest device management                                      | Up to 365 days |
-| Family        | Control lights, use Now playing, and edit the photo, layout, scenes, and playlists. No controller, device, or automation management. | Up to 180 days |
-| Guest         | Power, brightness, and playing existing saved scenes, without the photo or editor                                                    | Up to 12 hours |
+| Role                     | Access                                                                                                                               | Duration            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| Owner                    | All PixLlama functions and device management on the server                                                                           | Local access        |
+| Administrator (QR)       | Family permissions plus controller settings, software updates, automation, sign-in and device management                             | Up to 365 days      |
+| Administrator (password) | Same administrator permissions                                                                                                       | 12 hours or 30 days |
+| Family                   | Control lights, use Now playing, and edit the photo, layout, scenes, and playlists. No controller, device, or automation management. | Up to 180 days      |
+| Guest                    | Power, brightness, and playing existing saved scenes, without the photo or editor                                                    | Up to 12 hours      |
 
 Pairing is per browser. Clearing cookies, changing hostnames, or using private browsing can require a fresh pairing. Saved photos, scenes, playlists, and paths stay on the server. Browser-local favorites and the selected run in Now playing are stored per browser and address.
 
 ### Connection boundaries
 
-- Paired devices use HTTPS for the app, API, commands, and LED stream. A single-use code travels in the QR link fragment, is stripped from the address bar, and is redeemed by POST. Each session uses a random, host-only [Secure, HttpOnly, SameSite=Strict cookie](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). Only its digest and device details persist in `.pixllama/devices.json`. Invitations live in memory and expire on restart.
+- Remote browsers use HTTPS for the app, API, commands and LED stream. A single-use code travels in the QR link fragment, is stripped from the address bar and is redeemed by POST. Invitations expire on restart.
+- Each session uses a random, host-only [Secure, HttpOnly, SameSite=Strict cookie](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). PixLlama saves token digests and device details in `devices.json` for QR pairings and `admin-login.json` for password sessions. The latter also holds a salted Argon2id password hash. Keep the data directory and backups private. Restoring a backup may restore old credentials.
 - If you configure an HTTP controller address, the server communicates with WLED over **HTTP and WebSocket** on your network. PixLlama has no control over direct access to WLED—keep the controller isolated from untrusted clients and never port-forward either service. See [WLED’s remote access guidance](https://kno.wled.ge/advanced/access-over-internet/).
-- The computer running PixLlama must stay awake. The listener accepts owner access on `localhost` and HTTPS pairing on configured local network names from private IPv4 clients. A guest Wi-Fi network may isolate devices. Do not proxy untrusted requests onto the owner origin.
+- The computer running PixLlama must stay awake. The listener accepts owner access on `localhost` and HTTPS sign-in and pairing on configured local network names from private IPv4 clients. A guest Wi-Fi network may isolate devices. Do not proxy untrusted requests onto the owner origin.
