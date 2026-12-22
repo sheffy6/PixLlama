@@ -59,8 +59,23 @@ async function exercise(engine, options, phone) {
     }
     await checkWidth()
     await button('Pause preview')
-    const canvas = page.locator('.preview canvas')
-    assert.ok(await canvas.evaluate((c) => c.toDataURL().length > 20000))
+    // Resize and intersection observers repaint after pausing. Wait for real
+    // LED pixels across the roof instead of relying on compressed PNG size.
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('.preview canvas')
+      if (!canvas?.width || !canvas.height) return false
+      const { width, height } = canvas
+      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+      let left = 0
+      let right = 0
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 32) continue
+        if (Math.floor(i / 4) % width < width / 2) left++
+        else right++
+        if (left > 100 && right > 100) return true
+      }
+      return false
+    })
     await button('Play preview')
     await button('Expand preview')
     await button('Shrink preview')
