@@ -11,6 +11,7 @@ import {
   House,
   ImagePlus,
   LayoutGrid,
+  LibraryBig,
   ListMusic,
   PanelsLeftRight,
   Maximize,
@@ -35,7 +36,6 @@ import './style.css'
 import {
   api,
   defaults,
-  effects,
   effectOf,
   sample,
   type Block,
@@ -44,6 +44,8 @@ import {
   type Design,
   type Studio,
 } from './model'
+import { EffectLibrary } from './EffectLibrary'
+import { useLibrary, resolveEffect, liveOnly, makeLook, type Kind } from './library'
 import { Brand, Modal, Palettes, Settings } from './components'
 import { Access, TrustedDevices, type Session } from './Devices'
 import { Setup, useFirstRun } from './Setup'
@@ -63,6 +65,7 @@ type Dialog =
   | 'photo'
   | 'editor'
   | 'palette'
+  | 'library'
   | 'controller'
   | 'phone'
   | 'save'
@@ -72,7 +75,6 @@ type Dialog =
   | 'favorites'
   | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
-const previews = new Map(effects.map((e) => [e.id, defaults(e.id, 100)]))
 // Carry favorites and the selected run forward on the same browser origin.
 function preference(key: string) {
   const current = 'pixllama-' + key
@@ -188,7 +190,26 @@ function App({ session }: { session: Session }) {
   }
   const projectVersion = useRef(-1)
   const editing = useRef(false)
-  const effect = effectOf(look.fx)
+  const [libraryTab, setLibraryTab] = useState<Kind>('effects')
+  const library = useLibrary(controller, studio.library, dialog === 'library', !!look.native)
+  const effect = resolveEffect(look, library.allEffects)
+  const { visibleEffects, previews } = library
+  const needsLive = liveOnly(design)
+  function manage(kind: Kind) {
+    previewOnly()
+    setLibraryTab(kind)
+    show('library')
+  }
+  const manageEffects = (
+    <button className="outline manage-effects" disabled={!loaded} onClick={() => manage('effects')}>
+      <LibraryBig />
+      Manage effects
+    </button>
+  )
+  useEffect(() => {
+    if (!hasPreview && library.entries.length && !visibleEffects.some((e) => e.id === look.fx))
+      setPreview(library.entries[0].look)
+  }, [hasPreview, library.entries, visibleEffects, look.fx])
   const designName = patternActive ? 'Pattern' : effect.name
   const count = controller?.count || 300
   const layout = studio.layout || sample
@@ -214,7 +235,7 @@ function App({ session }: { session: Session }) {
     editing.current = !!dialog
     if (studio.revision > 0) projectVersion.current = studio.revision
   }, [studio, dialog])
-  const filtered = effects.filter(
+  const filtered = visibleEffects.filter(
     (e) =>
       (category === 'All' ||
         category === e.category ||
@@ -310,7 +331,7 @@ function App({ session }: { session: Session }) {
     localStorage.setItem('pixllama-hearts', JSON.stringify(next))
     setFavorite(next)
   }
-  const pause = !watching && !patternActive && (
+  const pause = !watching && !patternActive && !needsLive && (
     <button
       className="glass icon"
       aria-label={paused ? 'Play preview' : 'Pause preview'}
@@ -516,9 +537,13 @@ function App({ session }: { session: Session }) {
                   <button
                     aria-pressed={!live}
                     onClick={previewOnly}
-                    title="Preview on screen without changing the lights"
+                    title={
+                      needsLive
+                        ? 'Edit without changing the lights'
+                        : 'Preview on screen without changing the lights'
+                    }
                   >
-                    Preview
+                    {needsLive ? 'Edit' : 'Preview'}
                   </button>
                   <button
                     className="live-choice"
@@ -595,6 +620,7 @@ function App({ session }: { session: Session }) {
             </NowPlayingPanel>
             {loaded && (
               <QuickPicks
+                entries={library.entries}
                 studio={studio}
                 favorite={favorite}
                 heart={heart}
@@ -611,6 +637,7 @@ function App({ session }: { session: Session }) {
         )}
         {!watching && tab !== 'Patterns' && (
           <div className="mobile edit-tools">
+            {tab === 'Effects' && manageEffects}
             {tab === 'Controls' ? (
               <button className="outline" onClick={() => switchTab('Effects')}>
                 <ArrowLeft />
@@ -640,7 +667,14 @@ function App({ session }: { session: Session }) {
               save={save}
             />
           ) : (
-            <Settings look={look} setLook={setLook} save={save} openPalette={() => show('palette')} />
+            <Settings
+              bank={library.allPalettes}
+              effect={effect}
+              look={look}
+              setLook={setLook}
+              save={save}
+              openPalette={() => show('palette')}
+            />
           ))}
         {!watching && tab !== 'Patterns' && (
           <section className="gallery">
@@ -649,7 +683,10 @@ function App({ session }: { session: Session }) {
                 <h2>My scenes</h2>
               ) : (
                 <>
-                  <h2 className="desktop">Effects</h2>
+                  <div className="desktop row">
+                    <h2>Effects</h2>
+                    {manageEffects}
+                  </div>
                   <h2 className="mobile">{effect.name}</h2>
                 </>
               )}
@@ -695,7 +732,9 @@ function App({ session }: { session: Session }) {
                         <Lights look={scene.look} paused={paused} />
                         <strong>{scene.name}</strong>
                         <small>
-                          {'blocks' in scene.look ? 'Pattern' : effectOf(scene.look.fx).name}
+                          {'blocks' in scene.look
+                            ? 'Pattern'
+                            : scene.look.native || effectOf(scene.look.fx).name}
                         </small>
                       </button>
                       <button
@@ -716,7 +755,8 @@ function App({ session }: { session: Session }) {
                         className="select"
                         aria-pressed={e.id === look.fx}
                         onClick={() => {
-                          if (look.fx !== e.id) choose(defaults(e.id, look.bri))
+                          if (look.fx !== e.id || look.native !== (e.meta ? e.name : undefined))
+                            choose(makeLook(e, library.allPalettes, look.bri))
                         }}
                       >
                         <Lights look={previews.get(e.id)!} paused={paused} />
@@ -752,18 +792,21 @@ function App({ session }: { session: Session }) {
             {!scenes && !filtered.length && (
               <div className="empty">
                 <p>
-                  {category === 'Favorites' && !favorite.length
-                    ? 'Tap the heart on an effect to keep it here.'
-                    : 'No matching effects.'}
+                  {!visibleEffects.length
+                    ? 'No effects shown. Choose some in Manage effects.'
+                    : category === 'Favorites' && !favorite.length
+                      ? 'Tap the heart on an effect to keep it here.'
+                      : 'No matching effects.'}
                 </p>
                 <button
                   className="outline"
                   onClick={() => {
+                    if (!visibleEffects.length) manage('effects')
                     setCategory('All')
                     setSearch('')
                   }}
                 >
-                  Show all effects
+                  {visibleEffects.length ? 'Show all effects' : 'Open Effect Library'}
                 </button>
               </div>
             )}
@@ -812,6 +855,7 @@ function App({ session }: { session: Session }) {
       )}
       {dialog === 'playlists' && (
         <PlaylistBuilder
+          allEffects={library.entries}
           studio={studio}
           layout={layout}
           controller={controller}
@@ -821,7 +865,33 @@ function App({ session }: { session: Session }) {
           current={{ look: design, name: designName }}
         />
       )}
-      {dialog === 'palette' && <Palettes look={look} close={close} choose={setLook} />}
+      {dialog === 'library' && (
+        <EffectLibrary
+          initial={libraryTab}
+          library={library}
+          settings={studio.library}
+          busy={busy}
+          error={error}
+          close={close}
+          save={(changes) =>
+            submit(async () => {
+              await update({ action: 'library', library: changes, targetId: controller?.targetId })
+              setSearch('')
+              setCategory('All')
+              toast('Effect Library saved.')
+            })
+          }
+        />
+      )}
+      {dialog === 'palette' && (
+        <Palettes
+          look={look}
+          palettes={library.visiblePalettes}
+          close={close}
+          choose={setLook}
+          manage={() => manage('palettes')}
+        />
+      )}
       {dialog === 'phone' && <TrustedDevices close={close} session={session} />}
       {(onboarding.first || dialog === 'controller') && (
         <Setup

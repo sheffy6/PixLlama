@@ -116,6 +116,7 @@ test('HTTPS separates the owner, family and guest. Revoke terminates active feed
     'automation',
     'updates',
     'imports',
+    'library',
     'show',
   ])
     assert.equal((await guest(path)).status, 403)

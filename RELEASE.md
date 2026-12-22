@@ -1,8 +1,8 @@
-PixLlama v0.2.0 opens on the **Now playing dashboard**.
+PixLlama v0.3.0 adds the **Effect Library**.
 
-- Watch live WLED output on your house, adjust brightness, and turn the lights on or off.
-- Pin effects, scenes, and playlists in each browser. Tap a pick to play it on the lights.
-- See the current scene, remaining time, and what’s next in a PixLlama playlist. Pause, resume, skip, or stop and turn off the lights.
-- Use the PixLlama logo or **Home** to return to the dashboard. On phones, navigation stays at the bottom. **Back to preview** returns to your draft.
+- Open **Effects → Manage effects** to browse WLED effects and palettes. The original 23 effects and 15 palettes are shown by default.
+- Search, filter, and choose what appears across paired devices. You can restore the recommended selection at any time.
+- Use WLED’s controls and custom palettes in scenes and playlists. House previews stay available for recommended effects. **Live only** designs show their output in **Now playing** once applied.
+- Hide effects and palettes without losing saved designs or favorites. Matrix-only effects stay disabled for strips.
 
-Read the [dashboard guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#now-playing).
+Read the [Effect Library guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#effect-library).

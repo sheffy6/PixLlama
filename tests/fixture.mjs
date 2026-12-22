@@ -44,6 +44,7 @@ export async function fixture({
   const writes = []
   const reads = []
   const device = data()
+  const metadata = device.effects.map(() => '')
   const presets = {
     42: { n: 'Demo loop', playlist: { ps: [10, 11, 12], dur: [100, 150], repeat: 0 } },
     10: { n: 'Ocean', bri: 153, seg: [{ fx: 0, col: [[10, 69, 255]] }] },
@@ -63,6 +64,7 @@ export async function fixture({
   }
   const lamps = Array(300).fill(null)
   const fake = http.createServer(async (req, res) => {
+    if (req.url === '/json/fxdata') return res.end(JSON.stringify(metadata))
     if (req.url === '/json/palx?page=0') return res.end(JSON.stringify({ m: 1, p: {} }))
     if (req.url === '/json/palx?page=1') return res.end(JSON.stringify({ m: 1, p: swatches }))
     if (req.url === '/presets.json') return res.end(JSON.stringify(presets))
@@ -195,6 +197,7 @@ export async function fixture({
     writes,
     reads,
     lamps,
+    metadata,
     swatches,
     device,
     presets,

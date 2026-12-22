@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
 import { resolve, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { validLook } from './src/catalog.mjs'
+import { validLook, validVisibility, discoverLibrary, paletteColors } from './src/catalog.mjs'
 import { lightOutput } from './controller.mjs'
 import { configuration, details } from './setup.mjs'
 import { createPlayer, editShows, importShows, paletteBank } from './shows.mjs'
@@ -124,6 +124,9 @@ export async function createStudio({
     if (update.action === 'layout') {
       if (!validateLayout(update.layout)) fail(400, 'Check the photo and finish tracing each run.')
       next.layout = update.layout
+    } else if (update.action === 'library') {
+      if (!validVisibility(update.library)) fail(400, 'Check the Effect Library settings.')
+      next.library = update.library
     } else if (update.action === 'save') {
       const { name, look } = update
       if (typeof name !== 'string' || !name.trim() || name.length > 50 || !validLook(look))
@@ -169,11 +172,13 @@ export async function createStudio({
           controller +
             (page !== undefined
               ? '/json/palx?page=' + page
-              : presets
-                ? '/presets.json'
-                : payload
-                  ? '/json/state'
-                  : '/json'),
+              : presets === 'metadata'
+                ? '/json/fxdata'
+                : presets
+                  ? '/presets.json'
+                  : payload
+                    ? '/json/state'
+                    : '/json'),
         )
         // macOS can wait several seconds for an IPv6 response from IPv4-only
         // mDNS boards. Resolve each time so the address can change via DHCP.
@@ -231,7 +236,71 @@ export async function createStudio({
       fail(409, 'The lights are changing. Check Now playing before retrying.')
     }
     const fetchPalettes = (ids) => paletteBank(ids, (i) => wled(null, true, i))
+    // Scope the cache to this connection and firmware. Coalesce requests from
+    // paired browsers, especially the paged palette reads on small controllers.
+    function cached(load) {
+      let pending,
+        expires = 0,
+        version
+      return (firmware, refresh = false) => {
+        if (
+          !pending ||
+          version !== firmware ||
+          (expires !== Infinity && (refresh || Date.now() >= expires))
+        ) {
+          expires = Infinity
+          version = firmware
+          const request = load().then(
+            (value) => {
+              if (pending === request) expires = Date.now() + 300000
+              return value
+            },
+            (err) => {
+              if (pending === request) pending = undefined
+              throw err
+            },
+          )
+          pending = request
+        }
+        return pending
+      }
+    }
+    const getMetadata = cached(async () => {
+      const metadata = await wled(null, 'metadata')
+      if (!Array.isArray(metadata) || metadata.length === 0)
+        fail(502, 'WLED effect details unavailable.')
+      return metadata
+    })
+    const samples = cached(async () => {
+      const bank = new Map()
+      let pages = 0
+      for (let page = 0; page <= pages; page++) {
+        const data = await wled(null, true, page)
+        if (!Number.isInteger(data?.m) || data.m < 0 || data.m > 32 || !data.p)
+          fail(502, 'WLED palette samples unavailable.')
+        if (!page) pages = data.m
+        for (const [id, stops] of Object.entries(data.p)) {
+          const colors = paletteColors(stops)
+          if (colors) bank.set(Number(id), colors)
+        }
+      }
+      return bank
+    })
+    async function library(refresh, device) {
+      const d = device ?? (await read())
+      describe(d)
+      const metadata = await getMetadata(d.info.ver, refresh).catch(() => null)
+      const bank = await samples(d.info.ver, refresh).catch(() => null)
+      const warning = [
+        !metadata && 'WLED effect details unavailable.',
+        !bank && 'Palette samples unavailable.',
+      ]
+        .filter(Boolean)
+        .join(' ')
+      return { targetId, ...discoverLibrary(d, metadata, bank ?? new Map()), warning }
+    }
     const output = await lightOutput({
+      getMetadata,
       dataDir,
       wled,
       read,
@@ -280,7 +349,7 @@ export async function createStudio({
         return output.observe(d)
       },
     })
-    return { output, read, describe, peek, wled, fetchPalettes, targetId, player: createPlayer(output) }
+    return { output, read, describe, peek, wled, library, targetId, player: createPlayer(output) }
   }
   let active = await target(setup.initial)
   let changing = false
@@ -588,13 +657,24 @@ export async function createStudio({
           fail(403, 'Guests can use the remote only.')
         }
         if (path === '/api/revision' && req.method === 'GET') return json({ revision: project.revision })
+        if (get && path === '/api/library') {
+          const result = await selected.library(searchParams.get('refresh') === '1')
+          check()
+          return json(result)
+        }
         if (path === '/api/studio') {
           if (req.method === 'GET') return json(project)
           if (req.method === 'POST')
             return json(
               await save(
                 await input(
-                  req.headers['x-layout'] ? 6200000 : req.headers['x-playlist'] ? 131072 : 16384,
+                  req.headers['x-layout']
+                    ? 6200000
+                    : req.headers['x-library']
+                      ? 262144
+                      : req.headers['x-playlist']
+                        ? 131072
+                        : 16384,
                 ),
               ),
             )
@@ -602,16 +682,15 @@ export async function createStudio({
         if (path === '/api/controller' && req.method === 'GET')
           return json(describe(await output.status()))
         if (path === '/api/imports' && get) {
-          const count = describe(await read()).count
+          const device = await read()
+          const count = describe(device).count
           const data = await wled(null, true)
-          const ids = Object.values(data ?? {}).flatMap((p) =>
-            Array.isArray(p?.playlist?.ps) ? p.playlist.ps.slice(0, 32) : [],
+          const library = await selected.library(false, device)
+          const bank = new Map(
+            library.extraPalettes.filter((p) => p.id >= 128).map((p) => [p.id, p.colors]),
           )
-          const bank = await selected
-            .fetchPalettes(ids.filter(Number.isInteger).map((id) => data[id]?.seg?.[0]?.pal))
-            .catch(() => new Map())
           check()
-          return json(importShows(data, bank, count))
+          return json(importShows(data, bank, count, library))
         }
         if (post && path === '/api/brightness') {
           const { percent, targetId, runId, step } = (await input(1024)) || {}

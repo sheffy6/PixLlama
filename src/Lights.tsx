@@ -3,6 +3,8 @@ import { paletteOf, type Design, type Point, type Layout } from './model'
 import type { PixelFeed } from './useNowPlaying'
 import { chase2ColorIndex } from './catalog.mjs'
 
+import { liveOnly } from './library'
+import { Radio } from 'lucide-react'
 import { pixels } from './pattern.mjs'
 
 const tau = 2 * Math.PI
@@ -36,11 +38,15 @@ function sampler(look: Design, n: number) {
     look.swatches?.map(rgb) ??
     (look.pal === 2
       ? [look.colors[0]]
-      : look.pal === 5
-        ? look.colors
-        : look.pal
-          ? paletteOf(look.pal).colors
-          : look.colors
+      : look.pal === 3
+        ? look.colors.slice(0, 2)
+        : look.pal === 4
+          ? [...look.colors].reverse()
+          : look.pal === 5
+            ? look.colors
+            : look.pal
+              ? (paletteOf(look.pal)?.colors ?? look.colors)
+              : look.colors
     ).map(rgb)
   const { fx } = look,
     rate = look.sx / 100,
@@ -227,7 +233,17 @@ type Props = { layout?: Layout; count?: number; at?: number } & (
   | { look: Design; paused: boolean; reverse?: boolean; feed?: never }
   | { feed: PixelFeed; look?: never; paused?: never; reverse?: never }
 )
-export function Lights({ look, layout, count = 300, paused, reverse, feed, at }: Props) {
+export function Lights(props: Props) {
+  if (props.look && liveOnly(props.look))
+    return props.layout ? null : (
+      <span className="live-art">
+        <Radio />
+        Live only
+      </span>
+    )
+  return <Simulation {...props} />
+}
+function Simulation({ look, layout, count = 300, paused, reverse, feed, at }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const time = useRef(1.45)
   const redraw = useRef<() => void>(() => {})
@@ -372,6 +388,12 @@ export function Photo({ layout, ...props }: Props & { layout: Layout }) {
           style={{ filter: 'brightness(' + (1 - layout.shade / 100) + ')' }}
         />
         <Lights {...props} layout={layout} />
+        {props.look && liveOnly(props.look) && (
+          <span className="live-placeholder">
+            <Radio />
+            Live only · View in Now playing
+          </span>
+        )}
       </div>
     </div>
   )

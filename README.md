@@ -20,7 +20,7 @@ npm run dev
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in your browser. A fresh install starts with a generated sample house and 300 simulated LEDs. **Offline** means no controller is connected—you can still try effects, upload a photo, edit the layout, and save scenes.
 
 1. Open **Effects**, choose **Upload photo**, and tap corners in wiring order. Start a **New run** wherever there’s an unlit gap.
-2. Try one of 23 built-in effects or open **Patterns** to arrange colors and unlit gaps. **Save scene** stores the design and brightness.
+2. Try one of the 23 recommended effects or open **Patterns** to arrange colors and unlit gaps. **Save scene** stores the design and brightness.
 3. Stay in **Preview** to experiment without touching your actual lights. The animation estimates the colors and movement you’ll see on your house.
 
 ## Home
@@ -28,6 +28,12 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in your browser. A fresh ins
 After setup, PixLlama opens on the [Now playing dashboard](docs/guide.md#now-playing). Click the PixLlama logo or tap **Home** to return from the editor. On phones, the main navigation stays at the bottom.
 
 With WLED connected, watch live LED output on the photo, switch power, adjust brightness, or pause and skip through a PixLlama playlist. **Choose favorites** pins scenes, effects, and playlists in this browser. Tapping a pick plays it on the lights immediately. Open **Effects**, **Patterns**, **My scenes**, or **Playlists** to preview first.
+
+## Effect Library
+
+Go to **Effects → Manage effects** to choose which WLED effects and palettes appear in PixLlama. The default collection includes 23 effects with house previews and 15 palettes. Connect a controller to see its full library. **Live only** designs run on WLED and appear in **Now playing** after you apply them.
+
+Library choices follow you across paired devices. Hiding a design keeps saved scenes and playlists intact. [Learn how to customize the library](docs/guide.md#effect-library).
 
 ## Connect WLED
 
@@ -68,7 +74,7 @@ npm start
 
 **For your own devices**, open [https://localhost:8443](https://localhost:8443) on the host or use an existing administrator browser. Choose **Settings → Admin sign-in** and set a password once. Open the displayed studio address on your phone or another browser on the same network and sign in. You can close the original tab. [Learn about sign-in and recovery](docs/guide.md#admin-sign-in).
 
-**For other people**, open **Trusted devices** and create a single-use QR code. **Family** can control lights and edit the photo, layout, scenes and playlists. **Guest** gets a temporary remote. Keep the admin password private. See the [pairing guide](docs/guide.md#trusted-devices) for certificate setup and revocation.
+**For other people**, open **Trusted devices** and create a single-use QR code. **Family** can control lights and edit the photo, layout, scenes, playlists and Effect Library. **Guest** gets a temporary remote. Keep the admin password private. See the [pairing guide](docs/guide.md#trusted-devices) for certificate setup and revocation.
 
 ### Network settings
 

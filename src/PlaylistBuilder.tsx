@@ -16,14 +16,13 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Modal } from './components'
+import { liveOnly } from './library'
 import { Lights, Photo } from './Lights'
 import { starters } from './PatternBuilder'
 import { reordered, useGroupDrag } from './useGroupDrag'
 import { nativePattern } from './pattern.mjs'
 import {
   api,
-  defaults,
-  effects,
   type Studio,
   type Controller,
   type Design,
@@ -37,6 +36,7 @@ import './shows.css'
 type Entry = { name: string; look: Design }
 type Imported = { source: number; list: Show; skipped: string[]; notes: string[] }
 type Props = {
+  allEffects: Entry[]
   studio: Studio
   controller?: Controller
   layout: Layout
@@ -46,7 +46,6 @@ type Props = {
   current: Entry
 }
 const empty: Show = { name: '', cues: [], repeats: 0 }
-const allEffects = effects.map((e) => ({ name: e.name, look: defaults(e.id) }))
 const patterns = starters.map((s) => ({ name: s.name, look: { blocks: s.blocks, bri: 80 } }))
 const total = (cues: Cue[], end = cues.length) =>
   cues.slice(0, end).reduce((n, c) => n + Math.round(c.seconds * 10), 0) / 10
@@ -62,12 +61,14 @@ const Mini = memo(function Mini({ look }: { look: Design }) {
 })
 
 function Library({
+  allEffects,
   scenes,
   current,
   add,
   full,
   back,
 }: {
+  allEffects: Entry[]
   scenes: Entry[]
   current: Entry
   add: (e: Entry) => void
@@ -125,7 +126,13 @@ function Library({
         {category === 'Scenes' && choice(current, -1, 'Current design')}
         {filtered.map((entry, i) => choice(entry, i))}
         {!filtered.length && (
-          <p>{entries.length ? 'No matches.' : 'Save a scene in PixLlama to see it here.'}</p>
+          <p>
+            {entries.length
+              ? 'No matches.'
+              : category === 'Effects'
+                ? 'Choose effects to show in the Effect Library.'
+                : 'Save a scene in PixLlama to see it here.'}
+          </p>
         )}
       </div>
     </div>
@@ -181,7 +188,16 @@ function Timing({
   )
 }
 
-export function PlaylistBuilder({ studio, controller, layout, player, close, save, current }: Props) {
+export function PlaylistBuilder({
+  allEffects,
+  studio,
+  controller,
+  layout,
+  player,
+  close,
+  save,
+  current,
+}: Props) {
   const saved = studio.playlists ?? []
   const [list, setList] = useState<Show>(
     () => saved.find((s) => s.id === player.status.id) ?? saved[0] ?? empty,
@@ -505,7 +521,7 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
                     <Photo {...photo} look={cue?.look ?? current.look} at={local} />
                   </div>
                   <div className="show-label">
-                    <span>Preview</span>
+                    <span>{liveOnly(cue?.look ?? current.look) ? 'Live only' : 'Preview'}</span>
                     {cue && <strong>{cue.name}</strong>}
                   </div>
                 </div>
@@ -680,6 +696,7 @@ export function PlaylistBuilder({ studio, controller, layout, player, close, sav
                 )}
               </div>
               <Library
+                allEffects={allEffects}
                 scenes={studio.scenes}
                 current={current}
                 full={full}

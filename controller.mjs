@@ -35,6 +35,7 @@ export async function lightOutput({
   checkedRead = read,
   fetchPresets,
   fetchPalettes,
+  getMetadata,
 }) {
   const lists = await playlists({ dataDir, fetchPresets })
   const file = resolve(dataDir, 'pixel-state.json')
@@ -127,7 +128,7 @@ export async function lightOutput({
         code: 'RUN_CHANGED',
       })
   }
-  async function apply(look, count, d, run, check, sceneId) {
+  async function apply(look, count, d, run, check, sceneId, metadata) {
     if (d.info?.leds?.count !== count) reject('LED count changed. Refresh before applying.')
     if (look.blocks && repeatSize(look.blocks) > count)
       reject('Shorten the pattern so at least one full repeat fits on the lights.')
@@ -139,10 +140,10 @@ export async function lightOutput({
         for (const cue of run.list.cues) {
           if (cue.look.blocks && repeatSize(cue.look.blocks) > count)
             throw new Error('Shorten “' + cue.name + '” to fit the connected lights.')
-          nativeState(cue.look, d, owns(d), true)
+          nativeState(cue.look, d, owns(d), true, metadata)
         }
       }
-      command = nativeState(look, d, owns(d), !!run)
+      command = nativeState(look, d, owns(d), !!run, metadata)
     } catch (e) {
       reject(e.message)
     }
@@ -303,19 +304,29 @@ export async function lightOutput({
     apply: (look, count, check, run, sceneId) =>
       serialize(async () => {
         check()
-        if (run && !run.last) {
-          const custom = run.list.cues.map((c) => c.look).filter((l) => l.swatches)
-          if (custom.length) {
-            const bank = await fetchPalettes(custom.map((l) => l.pal))
-            for (const l of custom) {
-              if (JSON.stringify(bank.get(l.pal)) !== JSON.stringify(l.swatches))
-                reject('A custom palette changed. Import the playlist from WLED again.')
-            }
-            check()
+        const designs = run && !run.last ? run.list.cues.map((c) => c.look) : [look]
+        const custom = designs.filter((l) => l?.swatches && l.pal >= 128)
+        if (custom.length && !run?.last) {
+          const bank = await fetchPalettes(custom.map((l) => l.pal))
+          for (const l of custom) {
+            if (JSON.stringify(bank.get(l.pal)) !== JSON.stringify(l.swatches))
+              reject('A custom palette changed. Refresh the Effect Library and select it again.')
           }
+          check()
         }
-        const device = await (run ? checkedRead() : read())
+        let device = await (run ? checkedRead() : read())
         check()
+        let metadata
+        if (designs.some((l) => l?.native)) {
+          const firmware = device.info?.ver
+          metadata = await getMetadata(firmware)
+          if (run) {
+            device = await checkedRead()
+            if (device.info?.ver !== firmware)
+              reject('The controller changed. Refresh the Effect Library.')
+          }
+          check()
+        }
         if (run) {
           // Automation has no browser snapshot. Pin the count on its first
           // serialized read and keep checking it throughout the playlist.
@@ -323,7 +334,7 @@ export async function lightOutput({
           if (!Number.isInteger(run.count) || run.count <= 0) reject('Check the LED count in WLED.')
           run.started = true
         }
-        return apply(look, run ? run.count : count, device, run, check, sceneId)
+        return apply(look, run ? run.count : count, device, run, check, sceneId, metadata)
       }),
     confirmRun: (run, check) =>
       serialize(async () => {

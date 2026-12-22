@@ -17,6 +17,20 @@ Open **Settings** with the gear icon to inspect controller capabilities, change 
 5. In **Preview**, edits stay on screen until you choose **Apply to lights**. Apply turns the segment on and sends the design once. To send edits as you make them, switch to **Live edit** over the house photo.
 6. Use **Turn off** or **Turn on** in the toolbar to switch power while keeping the controller’s last effect. The pause icon on the photo only pauses the preview simulation. Manual edits apply immediately without fading, while leaving WLED’s default transition setting intact. Use WLED’s own web interface for firmware configuration and hardware settings.
 
+## Effect Library
+
+Open **Effects → Manage effects**. On a phone, the button sits below the house photo. You can also open **Color palette → Manage palettes** from the controls of an effect that uses palettes. Opening the library ends Live edit and leaves the lights as they are.
+
+1. Choose **Effects** or **Palettes**. Search by name or WLED slot number, or select **Hidden** to find new choices. The **Recommended** filter shows the original 23 effects or 15 palettes.
+2. Turn individual rows on or off. **Show all** enables every compatible entry on that tab, including entries outside the search results. **Reset** restores that tab’s recommended selection.
+3. Select **Save changes** to update both tabs across paired devices. **Cancel** discards your edits. The editor, playlist builder and Home picks use the new selection. Hiding something keeps the current design, saved scenes, playlist steps and browser favorites intact. Showing a favorite again brings it back to Home.
+
+**House preview** effects simulate the lights on your photo. A **Live only** effect or palette needs the controller to render it. You can still edit and save the design without turning on the lights. Use **Apply to lights** and open **Now playing** to see the actual output. Some WLED controls use numeric values from 0 to 255 or 0 to 31.
+
+Use **2D** to find matrix effects. **Strip + 2D** effects work on a roofline. Matrix-only entries are listed for reference and cannot be enabled on a strip. **Audio** effects need audio input or sound simulation in WLED.
+
+Use **Refresh from WLED** after changing firmware or custom palettes. The studio reads the connected controller’s effect details and color samples. A custom palette without a name appears by slot number. If the colors change, select the palette again and save a new copy of the design or reimport the playlist. When the controller is offline, you can keep editing the recommended collection.
+
 ## Build a playlist
 
 1. Open **Playlists** and choose **New** or **Open or import**. Opening the builder ends Live edit. Give your playlist a name and choose how many times to play it (**Loop** repeats until stopped).

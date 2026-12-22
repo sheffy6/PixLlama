@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { effects, validLook } from './src/catalog.mjs'
+import { effects, validLook, paletteColors, nativeOptions } from './src/catalog.mjs'
 import { savedId } from './playlists.mjs'
 
 function fail(message, status = 400) {
@@ -33,7 +33,17 @@ function snapshot({ name, look, seconds, fade } = {}) {
     fade,
     look: blocks
       ? { bri, blocks: blocks.map(({ color, length }) => ({ color, length })) }
-      : { fx, pal, colors, bri, sx, ix, ...(swatches ? { swatches } : {}) },
+      : {
+          fx,
+          pal,
+          colors,
+          bri,
+          sx,
+          ix,
+          ...(swatches ? { swatches } : {}),
+          ...(look.paletteName && { paletteName: look.paletteName }),
+          ...(look.native && { native: look.native, options: look.options }),
+        },
   }
 }
 
@@ -63,7 +73,7 @@ export function editShows(shows = [], update) {
 
 const pct = (n) => Math.round((n * 100) / 255)
 const byte = (n) => Number.isInteger(n) && n >= 0 && n <= 255
-function presetLook(p, notes, bank, count) {
+function presetLook(p, notes, bank, count, library) {
   if (!p || p.playlist || p.win || p.on === false || !Array.isArray(p.seg)) return
   // WLED can pad saved presets with disabled segments marked stop:0.
   const segments = p.seg.filter((s) => s && s.stop !== 0)
@@ -88,8 +98,9 @@ function presetLook(p, notes, bank, count) {
   )
     return
   if (count && s.stop > count) notes.add('Longer presets are trimmed to the current strip.')
-  const effect = effects.find((e) => e.id === s.fx)
-  if (!effect) return
+  const effect = library?.extraEffects.find((e) => e.id === s.fx) ?? effects.find((e) => e.id === s.fx)
+  if (!effect || effect.meta?.incompatible || (library?.missingEffects.includes(s.fx) && !effect.meta))
+    return
   if ([s.sx, s.ix, s.bri, p.bri].some((n) => n !== undefined && !byte(n))) return
   const colors = ['#ffd498', '#000000', '#000000'].map((fallback, i) => {
     const c = s.col?.[i]
@@ -106,9 +117,10 @@ function presetLook(p, notes, bank, count) {
   })
   const slider = (v, def) => (v === undefined ? def : s.fx === 83 ? v + 1 : pct(v))
   if (p.bri === undefined) notes.add('Missing brightness defaults to 80%.')
-  if (s.rev || s.o1 || s.o2 || s.o3 || s.c1 || s.c2 || s.c3)
+  if (!effect.meta && (s.rev || s.o1 || s.o2 || s.o3 || s.c1 || s.c2 || s.c3))
     notes.add('Uses your PixLlama wiring order and default effect options.')
-  if (effect.pal && !s.pal) notes.add('Default palettes are mapped to PixLlama equivalents.')
+  if (!effect.meta && effect.pal && !s.pal)
+    notes.add('Default palettes are mapped to PixLlama equivalents.')
   const look = {
     fx: s.fx,
     pal: effect.pal === 0 ? 0 : s.fx === 9 ? 11 : s.pal || effect.pal,
@@ -117,11 +129,29 @@ function presetLook(p, notes, bank, count) {
     sx: slider(s.sx, effect.sx),
     ix: slider(s.ix, effect.ix),
   }
+  if (effect.meta) {
+    if (
+      [s.c1, s.c2, s.c3].some((n) => n !== undefined && !byte(n)) ||
+      s.c3 > 31 ||
+      [s.o1, s.o2, s.o3].some((v) => v !== undefined && typeof v !== 'boolean' && v !== 0 && v !== 1)
+    )
+      return
+    look.native = effect.name
+    look.options = nativeOptions(effect.meta.defaults, s)
+    look.sx = s.sx ?? effect.sx
+    look.ix = s.ix ?? effect.ix
+    look.pal = effect.meta.palette ? (s.pal ?? effect.pal) : 0
+    notes.add('Live-only effects play on WLED. Check their output in Now playing.')
+  }
+  const palette = library?.extraPalettes.find((p) => p.id === look.pal)
   if (look.pal >= 128) {
     look.swatches = bank.get(look.pal)
     if (look.swatches)
       notes.add('Custom WLED palettes must stay unchanged on the controller to play accurately.')
-  }
+  } else if (palette && look.pal !== 0) {
+    look.paletteName = palette.name
+    if (palette.colors.length) look.swatches = palette.colors
+  } else if (look.pal && library?.missingPalettes.includes(look.pal)) return
   return validLook(look, true) ? look : undefined
 }
 
@@ -132,7 +162,7 @@ function tenths(value, index, fallback) {
 
 // Read only the preset fields supported by the studio. Never return or replay
 // raw WLED commands, macros, network metadata or nested playlists.
-export function importShows(raw, bank = new Map(), count) {
+export function importShows(raw, bank = new Map(), count, library) {
   const result = []
   const label = (id) =>
     typeof raw[id]?.n === 'string' && raw[id].n.trim() ? raw[id].n.trim().slice(0, 50) : 'Preset ' + id
@@ -146,7 +176,7 @@ export function importShows(raw, bank = new Map(), count) {
     if (p.end) notes.add('The last scene stays on instead of loading an end preset.')
     if (p.ps.length > 32) notes.add('Only the first 32 steps were checked for supported scenes.')
     for (const [i, id] of p.ps.slice(0, 32).entries()) {
-      const look = savedId(id) && presetLook(raw[id], notes, bank, count)
+      const look = savedId(id) && presetLook(raw[id], notes, bank, count, library)
       if (!look) {
         skipped.push(savedId(id) ? label(id) : 'Step ' + (i + 1))
         continue
@@ -184,25 +214,9 @@ export async function paletteBank(ids, page) {
     for (const [key, colors] of Object.entries(data?.p ?? {})) {
       const id = Number(key)
       if (id >= 128) custom = true
-      if (
-        !needed.has(id) ||
-        !Array.isArray(colors) ||
-        colors.length < 2 ||
-        colors.length > 32 ||
-        !colors.every((c) => Array.isArray(c) && c.length === 4 && c.every(byte))
-      )
-        continue
-      bank.set(
-        id,
-        colors.map(
-          (c) =>
-            '#' +
-            c
-              .slice(1)
-              .map((n) => n.toString(16).padStart(2, '0'))
-              .join(''),
-        ),
-      )
+      const samples = paletteColors(colors)
+      if (!needed.has(id) || !samples) continue
+      bank.set(id, samples)
       needed.delete(id)
     }
     if (!custom) break
