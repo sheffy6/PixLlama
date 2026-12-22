@@ -1,6 +1,6 @@
 # <img src="public/mark.svg" width="40" alt="" /> PixLlama
 
-Preview [WLED](https://kno.wled.ge/) effects on a photo of your house. Trace the wiring once, build patterns by dragging groups of LEDs, then watch the actual controller output follow the same path. PixLlama runs on your own computer and works in desktop and mobile browsers.
+Preview [WLED](https://kno.wled.ge/) effects on a photo of your house. Trace the wiring once, build patterns, arrange scenes into playlists, then watch the actual controller output follow the same path. PixLlama runs on your own computer and works in desktop and mobile browsers.
 
 ![The Twinklefox effect on a snowy sample house in PixLlama](docs/desktop.png)
 
@@ -20,7 +20,7 @@ npm run dev
 Open [PixLlama on this computer](http://127.0.0.1:4173). A fresh install starts with a generated sample house and 300 simulated LEDs. **Offline** means no controller is connected. You can still try the effects, upload a photo, edit the layout and save scenes.
 
 1. Choose **Upload photo** and tap the corners in wiring order. Start a **New run** wherever the wire crosses a gap.
-2. Try one of 16 effects or open **Patterns** to arrange colors and unlit spaces. **Save scene** keeps the design and brightness.
+2. Try one of 23 effects or open **Patterns** to arrange colors and unlit spaces. **Save scene** keeps the design and brightness.
 3. Stay in **Preview** to experiment. The animation estimates the colors and movement you’ll see on the lights.
 
 ## Connect WLED
@@ -41,6 +41,7 @@ A selection in Settings (including Disconnect) takes precedence over the startup
 | **Live edit** | Sends the current design immediately and updates the lights as you edit. |
 | **Now playing** | Shows the RGB data from WLED Peek. Requires a full-resolution, one-dimensional feed. |
 | **Resume playlist** | Restarts a saved WLED playlist interrupted by an edit or manual pause. |
+| **[Playlists](docs/guide.md#build-a-playlist)** | Arrange effects, patterns and saved scenes. Scrub through a preview, import a WLED playlist or choose **Play on lights** to start server playback. |
 | **Turn off** | Switches off the controller output. The pause icon on the photo only pauses the simulation. |
 
 ## Use a phone over HTTPS
@@ -61,7 +62,7 @@ Keep both services on a trusted network. Anyone with browser access on the serve
 
 ## Storage and privacy
 
-PixLlama stores your photo, layout and scenes in `.pixllama/studio.json`. Device records, controller settings and remembered patterns also stay in the data directory. Set `STUDIO_DATA_DIR` to move this data. New installations use `.pixllama/tls/` for HTTPS. Existing installations keep their original private folder for data and certificates. To rename it, stop the server and move the entire folder to `.pixllama/` before restarting. Keep any explicit directory and certificate settings in sync. Keep these directories private and use only one server per data directory.
+PixLlama stores your photo, layout, scenes and playlists in `.pixllama/studio.json`. Device records, controller settings and remembered patterns also stay in the data directory. Set `STUDIO_DATA_DIR` to move this data. New installations use `.pixllama/tls/` for HTTPS. Existing installations keep their original private folder for data and certificates. To rename it, stop the server and move the entire folder to `.pixllama/` before restarting. Keep any explicit directory and certificate settings in sync. Keep these directories private and use only one server per data directory.
 
 The repository includes a generated sample image and screenshots taken with a simulated controller. When contributing, keep personal photos, local settings, credentials, backups and real controller exports out of commits. Review screenshots for identifying details.
 

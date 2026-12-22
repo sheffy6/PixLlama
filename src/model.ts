@@ -14,13 +14,35 @@ export type Effect = {
 export type Palette = { id: number; name: string; label: string; colors: string[] }
 export const effects = catalog as Effect[]
 export const palettes = swatches as Palette[]
-export type Look = { fx: number; pal: number; colors: string[]; bri: number; sx: number; ix: number }
+export type Look = {
+  swatches?: string[]
+  fx: number
+  pal: number
+  colors: string[]
+  bri: number
+  sx: number
+  ix: number
+}
 export type Block = { color: string; length: number }
 export type Pattern = { bri: number; blocks: Block[] }
 export type Design = Look | Pattern
 export type Point = [number, number]
 export type Layout = { photo: string | null; paths: Point[][]; shade: number; pitchInches?: number }
+export type Cue = { name: string; look: Design; seconds: number; fade: number }
+export type Show = { id?: string; name: string; repeats: number; cues: Cue[] }
+export type ShowStatus = {
+  runId?: string
+  id?: string
+  name?: string
+  scene?: string
+  index?: number
+  total?: number
+  error?: string
+  cycle?: number
+  repeats?: number
+}
 export type Studio = {
+  playlists?: (Show & { id: string })[]
   layout: Layout | null
   revision: number
   scenes: { id: string; name: string; look: Design }[]
@@ -39,6 +61,7 @@ export type DeviceInfo = {
   rgbw: boolean
   effects: number
   ready: boolean
+  frozen: boolean
   version: string
   count: number
   segments: number
@@ -114,6 +137,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     headers: {
       'Content-Type': 'application/json',
       ...studioHeaders(),
+      ...(body && typeof body === 'object' && 'list' in body ? { 'X-Playlist': '1' } : {}),
       ...(body && typeof body === 'object' && 'layout' in body ? { 'X-Layout': '1' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,

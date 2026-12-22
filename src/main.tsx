@@ -10,6 +10,7 @@ import {
   Heart,
   ImagePlus,
   LayoutGrid,
+  ListMusic,
   PanelsLeftRight,
   Maximize,
   Minimize,
@@ -51,10 +52,21 @@ import { useController } from './useController'
 import { PatternBuilder, starters } from './PatternBuilder'
 import { useNowPlaying } from './useNowPlaying'
 import { NowPlayingPanel, PlaylistBar } from './NowPlayingPanel'
+import { PlaylistBuilder } from './PlaylistBuilder'
+import { useShowPlayer, PlaybackBar } from './useShowPlayer'
 
 type Tab = 'Effects' | 'Controls' | 'Patterns' | 'My scenes'
 type Dialog =
-  'photo' | 'editor' | 'palette' | 'controller' | 'phone' | 'save' | 'delete' | 'expand' | null
+  | 'photo'
+  | 'editor'
+  | 'palette'
+  | 'controller'
+  | 'phone'
+  | 'save'
+  | 'delete'
+  | 'expand'
+  | 'playlists'
+  | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
 const previews = new Map(effects.map((e) => [e.id, defaults(e.id, 100)]))
 // Carry favorites and the selected run forward on the same browser origin.
@@ -81,6 +93,7 @@ function App({ session }: { session: Session }) {
   const design: Design = patternActive ? pattern : look
   const [studio, setStudio] = useState<Studio>({ layout: null, scenes: [], revision: 0 })
   const [access, setAccess] = useState('')
+  const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState<Tab>('Effects')
   const [watching, setWatching] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -109,6 +122,20 @@ function App({ session }: { session: Session }) {
     togglePlaylist,
     apply,
   } = useController(toast)
+  const showPlayer = useShowPlayer(controller, studio.revision, refresh, !!sending)
+  const openPlaylists = (
+    <button
+      disabled={!loaded}
+      onClick={() => {
+        previewOnly()
+        if (watching) backToPreview()
+        show('playlists')
+      }}
+    >
+      <ListMusic />
+      Playlists
+    </button>
+  )
   const player = useNowPlaying(watching, observe)
   const playlist = controller?.playlist && (
     <PlaylistBar
@@ -212,6 +239,7 @@ function App({ session }: { session: Session }) {
         if (editing.current) return
         projectVersion.current = value.revision
         setStudio(value)
+        setLoaded(true)
         setAccess('')
       } catch (e) {
         setAccess((e as Error).message)
@@ -335,6 +363,7 @@ function App({ session }: { session: Session }) {
               <Bookmark />
               My scenes
             </button>
+            {openPlaylists}
           </nav>
           <div className="spacer" />
           {phoneButton}
@@ -405,6 +434,9 @@ function App({ session }: { session: Session }) {
           </div>
         </div>
       </header>
+      <div className="shell">
+        <PlaybackBar player={showPlayer} />
+      </div>
       {!watching && playlist && <div className="shell playlist-wrap">{playlist}</div>}
       <main
         className={
@@ -526,6 +558,7 @@ function App({ session }: { session: Session }) {
               {t}
             </button>
           ))}
+          {openPlaylists}
         </nav>
         {patternActive ? (
           <PatternBuilder
@@ -704,6 +737,17 @@ function App({ session }: { session: Session }) {
             await update({ action: 'layout', layout: d })
             toast('House layout saved')
           }}
+        />
+      )}
+      {dialog === 'playlists' && (
+        <PlaylistBuilder
+          studio={studio}
+          layout={layout}
+          controller={controller}
+          save={setStudio}
+          close={close}
+          player={showPlayer}
+          current={{ look: design, name: designName }}
         />
       )}
       {dialog === 'palette' && <Palettes look={look} close={close} choose={setLook} />}

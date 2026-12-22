@@ -1,0 +1,188 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import { readFile } from 'node:fs/promises'
+import { fixture } from './fixture.mjs'
+import { editShows, importShows } from '../shows.mjs'
+const look = { fx: 80, pal: 52, sx: 45, ix: 72, bri: 67, colors: ['#ccff00', '#000000', '#ffffff'] }
+const custom = { bri: 70, blocks: [1, 2, 3, 4].map((length) => ({ length, color: '#ee1177' })) }
+const cue = { name: 'Stars', seconds: 1, fade: 0.6, look }
+const list = {
+  name: 'Movie night',
+  repeats: 1,
+  cues: [cue, { ...cue, name: 'Pixels', look: custom }, cue],
+}
+
+async function setup(t, options) {
+  const f = await fixture(options)
+  t.after(() => f.close())
+  async function api(path, data, code = 200) {
+    const r = await fetch(f.url + '/api/' + path, {
+      method: data ? 'POST' : 'GET',
+      headers: { 'X-PixLlama': 'studio', 'Content-Type': 'application/json', 'X-Playlist': '1' },
+      body: JSON.stringify(data),
+    })
+    const value = await r.json()
+    assert.equal(r.status, code, JSON.stringify(value).slice(0, 200))
+    return value
+  }
+  const { count, targetId } = await api('controller')
+  const save = (list, revision = 0, code) =>
+    api('studio', { action: 'savePlaylist', list, revision }, code)
+  const start = (id, revision = 1, code) =>
+    api('show', { action: 'start', id, revision, count, targetId }, code)
+  return { ...f, api, save, start }
+}
+test('playlist validation rejects empty, malformed and unbounded designs and strips extra data', () => {
+  const save = (edits) => editShows([], { list: { ...list, ...edits } })
+  for (const edit of [
+    { repeats: -1 },
+    { name: ' ' },
+    { cues: [] },
+    { cues: [null] },
+    { cues: Array(33).fill(cue) },
+    { id: 'fake' },
+  ])
+    assert.throws(() => save(edit))
+  for (const edit of [
+    { seconds: 0 },
+    { seconds: 1.01 },
+    { seconds: 3601 },
+    { fade: -1 },
+    { fade: 1.1 },
+    { look: { fx: 0 } },
+    { look: { ...custom, blocks: [] } },
+  ])
+    assert.throws(() => save({ cues: [{ ...cue, ...edit }] }))
+  const [saved] = save({ cues: [{ ...cue, look: { ...look, ps: 123 }, unexpected: true }] })
+  assert.deepEqual(saved.cues, [cue])
+})
+test('WLED import is read-only, handles deciseconds, skips unsupported commands and reveals no raw config', async (t) => {
+  const f = await setup(t)
+  Object.assign(f.presets[42].playlist, { transition: [5, 15], repeat: 3, ps: [10, 11, 12, 13, 14, 15] })
+  f.presets[13] = { n: 'Macro', win: 'SECRET' }
+  f.presets[14] = { n: 'Nested', playlist: { ps: [10] } }
+  f.presets[15] = { n: 'Extra', seg: [{ fx: 0 }, { fx: 0 }] }
+  const imported = await f.api('imports')
+  const { list: copy, skipped } = imported.find((i) => i.source === 42)
+  assert.deepEqual(
+    copy.cues.map((c) => [c.seconds, c.fade]),
+    [
+      [10, 0.5],
+      [15, 1.5],
+      [15, 1.5],
+    ],
+  )
+  assert.equal(copy.cues[0].look.colors[0], '#0a45ff')
+  assert.equal(copy.cues[1].look.pal, 13)
+  assert.equal(copy.repeats, 3)
+  assert.deepEqual(skipped, ['Macro', 'Nested', 'Extra'])
+  assert.ok(!JSON.stringify(imported).includes('SECRET'))
+  assert.equal(importShows({ 5: { playlist: { ps: [null, 42] } } })[0].list.cues.length, 0)
+  const saved = await f.save(copy)
+  const id = saved.playlists[0].id
+  await f.save(list, 0, 409)
+  const changed = await f.save({ ...list, id }, 1)
+  assert.deepEqual(JSON.parse(await readFile(f.dataDir + '/studio.json')), changed)
+  await f.start(id, 1, 409)
+  assert.deepEqual((await f.api('studio', { action: 'deletePlaylist', revision: 2, id })).playlists, [])
+  assert.equal(f.writes.length, 0)
+})
+test('server advances native and pixel cues, preserves WLED override and finishes without an open tab', async (t) => {
+  const f = await setup(t, { playlist: true })
+  const { id } = (await f.save(list)).playlists[0]
+  await f.start(id)
+  assert.equal(f.writes[0].tt, 6)
+  assert.equal(f.device.state.pl, -1)
+  await delay(1250)
+  assert.equal((await f.api('show')).scene, 'Pixels')
+  assert.ok(f.writes.some((w) => w.seg[0].i))
+  await delay(1900)
+  assert.deepEqual(await f.api('show'), { error: '' })
+  assert.equal(f.device.state.seg[0].frz, false)
+  assert.equal(f.writes.at(-1).tt, 6)
+  await f.api('playlist', { id: 42, action: 'resume' })
+  assert.equal(f.device.state.pl, 42)
+})
+test('loop stops when power, the native playlist, or the lighting state changes', async (t) => {
+  const f = await setup(t, { playlist: true })
+  const { id } = (await f.save({ ...list, repeats: 0, cues: [cue] })).playlists[0]
+  await f.start(id)
+  await delay(1150)
+  assert.equal((await f.api('show')).cycle, 2)
+  f.device.state.pl = 42
+  await delay(1050)
+  assert.match((await f.api('show')).error, /outside/)
+  assert.equal(f.writes.length, 2)
+  await f.start(id)
+  await f.api('power', { on: false })
+  await delay(1100)
+  assert.equal(f.writes.length, 4)
+  assert.equal(f.device.state.on, false)
+})
+test('preflight checks every scene before writing and stop cancels a queued first step', async (t) => {
+  let resolve, started
+  const gate = new Promise((r) => {
+    resolve = r
+  })
+  const waiting = new Promise((r) => {
+    started = r
+  })
+  const f = await setup(t, {
+    beforeReadReply: async (n) => {
+      if (n === 3) {
+        started()
+        await gate
+      }
+    },
+  })
+  const huge = { ...custom, blocks: [{ length: 301, color: '#ffffff' }] }
+  const { id } = (await f.save({ ...list, cues: [cue, { ...cue, look: huge }] })).playlists[0]
+  await f.start(id, 1, 409)
+  assert.equal(f.writes.length, 0)
+  await f.save({ ...list, id }, 1)
+  const starting = f.start(id, 2, 409)
+  await waiting
+  await f.api('show', { action: 'stop' })
+  resolve()
+  await starting
+  assert.equal(f.writes.length, 0)
+})
+test('overlapping presets import the base layer only, with palette checks before playback', async (t) => {
+  const f = await setup(t)
+  const segment = { start: 0, stop: 300, fx: 97, pal: 199 }
+  f.presets[10].seg = [segment, { ...segment, fx: 11, pal: 0 }]
+  f.presets[11].seg[0].stop = 420
+  const [copy] = await f.api('imports')
+  assert.equal(copy.list.cues.length, 3)
+  assert.match(copy.notes.join(' '), /first layer/)
+  assert.match(copy.notes.join(' '), /trimmed/)
+  const { look } = copy.list.cues[0]
+  assert.deepEqual(look.swatches, ['#112233', '#445566'])
+  await f.api('apply', { count: 300, look }, 400)
+  const { id } = (await f.save(copy.list)).playlists[0]
+  f.swatches[199][0][1] = 18
+  await f.start(id, 1, 409)
+  assert.equal(f.writes.length, 0)
+  f.swatches[199][0][1] = 17
+  await f.start(id)
+  assert.equal(f.writes[0].seg[0].fx, 97)
+  assert.equal(f.writes[0].seg[0].pal, 199)
+  assert.equal(f.writes[0].seg.length, 1)
+  await f.api('show', { action: 'stop' })
+})
+test('paired clients cannot overwrite an active playlist or stop a newer session with stale controls', async (t) => {
+  const f = await setup(t)
+  const { id } = (await f.save(list)).playlists[0]
+  const first = await f.start(id)
+  await f.save({ ...list, id }, 1, 409)
+  await f.api('studio', { revision: 1, action: 'deletePlaylist', id }, 409)
+  await f.start(id, 1, 409)
+  await f.api('show', { action: 'stop', runId: first.runId })
+  const second = await f.start(id)
+  await f.api('show', { action: 'stop', runId: first.runId }, 409)
+  assert.equal((await f.api('show')).runId, second.runId)
+  await f.api('apply', { look, count: 300 })
+  assert.equal((await f.api('show')).id, undefined)
+  assert.equal(f.writes.length, 3)
+})

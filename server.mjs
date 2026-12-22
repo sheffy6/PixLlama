@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { validLook } from './src/catalog.mjs'
 import { lightOutput } from './controller.mjs'
 import { configuration, details } from './setup.mjs'
+import { createPlayer, editShows, importShows, paletteBank } from './shows.mjs'
 import { createPeek } from './now-playing.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -118,6 +119,11 @@ export async function createStudio({
       next.scenes = [{ id: randomUUID(), name: name.trim(), look }, ...project.scenes]
     } else if (update.action === 'delete') {
       next.scenes = project.scenes.filter((s) => s.id !== update.id)
+    } else if (['savePlaylist', 'deletePlaylist'].includes(update.action)) {
+      const running = active.player.status().id
+      if (running && running === (update.action === 'deletePlaylist' ? update.id : update.list?.id))
+        fail(409, 'Stop this playlist before changing it.')
+      next.playlists = editShows(project.playlists, update)
     } else fail(400, 'Unknown action.')
     saving = true
     try {
@@ -132,12 +138,19 @@ export async function createStudio({
   const setup = await configuration(dataDir, controller, existing, network)
   async function target(controller) {
     const targetId = randomUUID()
-    async function wled(payload, presets = false) {
+    async function wled(payload, presets = false, page) {
       if (!controller) fail(503, 'Preview only. Connect a controller in Settings or set WLED_URL.')
       const reconcile = presets ? null : peek.beginRequest()
       try {
         const endpoint = new URL(
-          controller + (presets ? '/presets.json' : payload ? '/json/state' : '/json'),
+          controller +
+            (page !== undefined
+              ? '/json/palx?page=' + page
+              : presets
+                ? '/presets.json'
+                : payload
+                  ? '/json/state'
+                  : '/json'),
         )
         // macOS can wait several seconds for an IPv6 response from IPv4-only
         // mDNS boards. Resolve each time so the address can change via DHCP.
@@ -168,7 +181,14 @@ export async function createStudio({
     }
     let reading
     const read = () => (reading ??= wled().finally(() => (reading = null)))
-    const output = await lightOutput({ dataDir, wled, read, fetchPresets: () => wled(null, true) })
+    const fetchPalettes = (ids) => paletteBank(ids, (i) => wled(null, true, i))
+    const output = await lightOutput({
+      dataDir,
+      wled,
+      read,
+      fetchPresets: () => wled(null, true),
+      fetchPalettes,
+    })
     function describe(d, clock) {
       const count = d.info?.leds?.count
       if (
@@ -186,6 +206,7 @@ export async function createStudio({
       else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
       return {
         ...details(d),
+        frozen: !!first?.frz && !output.owns(d),
         targetId,
         count,
         segments: d.state.seg.length,
@@ -198,13 +219,14 @@ export async function createStudio({
       }
     }
     const peek = createPeek({ controller, read: output.status, describe, observe: output.observe })
-    return { output, read, describe, peek, wled, targetId }
+    return { output, read, describe, peek, wled, fetchPalettes, targetId, player: createPlayer(output) }
   }
   let active = await target(setup.initial)
   let changing = false
   async function changeController(url, persist) {
     changing = true
     try {
+      active.player.stop()
       await active.output.drain()
       const next = await target(url)
       await persist()
@@ -229,6 +251,7 @@ export async function createStudio({
   const server = tls
     ? https.createServer({ cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2' })
     : http.createServer()
+  server.once('close', () => active.player.stop())
   server.on('request', async (req, res) => {
     const json = (obj, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json' })
@@ -270,7 +293,7 @@ export async function createStudio({
           return json(trust.pair(await body(req, 1024), res))
         }
         const selected = active
-        const { output, read, describe, peek, wled } = selected
+        const { output, read, describe, peek, wled, player } = selected
         const check = () => {
           if (selected !== active || (changing && post && path !== '/api/settings'))
             fail(409, 'The controller changed. Refresh and try again.')
@@ -323,6 +346,7 @@ export async function createStudio({
         if (post && path === '/api/power') {
           const on = (await input())?.on
           if (typeof on !== 'boolean') fail(400, 'Choose on or off.')
+          player.stop()
           return json(await output.power(on, check))
         }
         if (device?.role === 'guest') {
@@ -340,6 +364,7 @@ export async function createStudio({
             const { id } = (await input()) || {}
             const scene = project.scenes.find((s) => s.id === id)
             if (!scene) fail(404, 'Scene unavailable.')
+            player.stop()
             const { ok, on, effect, reverse } = await output.apply(
               scene.look,
               describe(await read()).count,
@@ -351,6 +376,7 @@ export async function createStudio({
             const percent = (await input())?.percent
             if (!Number.isInteger(percent) || percent < 1 || percent > 100)
               fail(400, 'Choose a brightness from 1 to 100%.')
+            player.stop()
             return json(await output.brightness(percent, check))
           }
           fail(403, 'Guests can use the remote only.')
@@ -359,12 +385,53 @@ export async function createStudio({
         if (path === '/api/studio') {
           if (req.method === 'GET') return json(project)
           if (req.method === 'POST')
-            return json(await save(await input(req.headers['x-layout'] ? 6200000 : 16384)))
+            return json(
+              await save(
+                await input(
+                  req.headers['x-layout'] ? 6200000 : req.headers['x-playlist'] ? 131072 : 16384,
+                ),
+              ),
+            )
         }
         if (path === '/api/controller' && req.method === 'GET')
           return json(describe(await output.status()))
+        if (path === '/api/imports' && get) {
+          const count = describe(await read()).count
+          const data = await wled(null, true)
+          const ids = Object.values(data ?? {}).flatMap((p) =>
+            Array.isArray(p?.playlist?.ps) ? p.playlist.ps.slice(0, 32) : [],
+          )
+          const bank = await selected
+            .fetchPalettes(ids.filter(Number.isInteger).map((id) => data[id]?.seg?.[0]?.pal))
+            .catch(() => new Map())
+          check()
+          return json(importShows(data, bank, count))
+        }
+        if (path === '/api/show') {
+          if (get) return json(player.status())
+          if (post) {
+            const { action, id, count, revision, targetId, runId } = (await input(1024)) || {}
+            if (action === 'dismiss') {
+              player.dismiss()
+              return json(player.status())
+            }
+            if (action === 'stop') {
+              if (runId && player.status().runId && player.status().runId !== runId)
+                fail(409, 'Another playlist is now playing.')
+              player.stop()
+              return json(player.status())
+            }
+            if (action !== 'start' || targetId !== selected.targetId || !Number.isInteger(count))
+              fail(400, 'Select a connected controller first.')
+            const list = project.playlists?.find((s) => s.id === id)
+            if (!list || revision !== project.revision || saving)
+              fail(409, 'Refresh to play the latest saved playlist.')
+            return json(await player.start(list, count, check))
+          }
+        }
         if (path === '/api/playlist' && post) {
           const { action, id } = (await input()) || {}
+          player.stop()
           return json(describe(await output.playlist(action, id, check)))
         }
         if (path === '/api/playing' && get) {
@@ -374,6 +441,7 @@ export async function createStudio({
         if (path === '/api/apply' && req.method === 'POST') {
           const { look, count } = (await input()) || {}
           if (!validLook(look)) fail(400, 'Invalid effect settings.')
+          player.stop()
           return json(await output.apply(look, count, check))
         }
         fail(404, 'Unknown request.')

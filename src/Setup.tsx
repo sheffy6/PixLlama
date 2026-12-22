@@ -64,6 +64,12 @@ function Specs({ info }: { info: DeviceInfo }) {
         {info.rgbw ? 'RGBW' : 'RGB'} · {info.effects} effects ·{' '}
         {info.peek ? 'Live preview available' : 'Peek unavailable'}
       </p>
+      {info.frozen && (
+        <p className="setup-warning">
+          WLED reports a frozen segment. If another app holds it, release it in WLED before applying a
+          design.
+        </p>
+      )}
       {!info.ready && (
         <p className="setup-warning">
           To apply designs, use one full-length, ungrouped segment in WLED and exit real-time input.
@@ -433,11 +439,11 @@ export function Setup({
           <button
             className="setup-wide quiet"
             onClick={() => {
-              setSampleChoice(!layout.photo)
+              setSampleChoice(layout === sample)
               go('ready')
             }}
           >
-            {layout.photo ? 'Keep my layout' : 'Use sample house'}
+            {layout === sample ? 'Use sample house' : 'Keep my layout'}
           </button>
         </>
       )}

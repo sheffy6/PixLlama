@@ -62,6 +62,7 @@ export function details(d) {
     version: String(d.info?.ver || 'unknown').slice(0, 40),
     count: d.info?.leds?.count,
     segments: seg?.length,
+    frozen: !!seg?.[0]?.frz,
     peek: d.info?.ws !== -1,
     rgbw: !!(d.info?.leds?.rgbw || d.info?.leds?.wv),
     effects: Array.isArray(d.effects) ? d.effects.length : 0,

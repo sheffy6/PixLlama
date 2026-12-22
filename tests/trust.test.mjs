@@ -133,9 +133,19 @@ test('HTTPS separates the owner, family and guest. Revoke terminates active feed
   const invite2 = (await owner('invite', { role: 'guest' })).body
   const guestSession = await phone('pair', { data: { code: codeOf(invite2), name: 'Guest' } })
   const guest = (path, data) => phone(path, { cookie: guestSession.cookie.split(';')[0], data })
-  for (const path of ['studio', 'controller', 'playing', 'devices', 'issuer', 'revision', 'settings'])
+  for (const path of [
+    'studio',
+    'controller',
+    'playing',
+    'devices',
+    'issuer',
+    'revision',
+    'settings',
+    'imports',
+    'show',
+  ])
     assert.equal((await guest(path)).status, 403)
-  for (const path of ['apply', 'revoke', 'studio', 'invite', 'playlist', 'settings'])
+  for (const path of ['apply', 'revoke', 'studio', 'invite', 'playlist', 'settings', 'show'])
     assert.equal((await guest(path, {})).status, 403)
   assert.equal((await guest('remote/scene', { id: 'absent' })).status, 404)
   assert.equal(f.writes.length, 0)

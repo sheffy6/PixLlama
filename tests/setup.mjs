@@ -22,6 +22,7 @@ for (const engine of [chromium, webkit]) {
     }
     await page.goto(f.url)
     await button('Get started').waitFor()
+    await dialog.locator('.photo img').evaluate((img) => img.decode())
     await shot('start')
     await tap('Get started')
     await dialog.getByText('Demo strip').waitFor()

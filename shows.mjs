@@ -1,0 +1,280 @@
+import { randomUUID } from 'node:crypto'
+import { effects, validLook } from './src/catalog.mjs'
+import { savedId } from './playlists.mjs'
+
+function fail(message, status = 400) {
+  throw Object.assign(new Error(message), { status })
+}
+function title(name) {
+  if (typeof name !== 'string' || !name.trim() || name.length > 50)
+    fail('Use a name with 1 to 50 characters.')
+  return name.trim()
+}
+
+// A cue owns its design. Editing or deleting the original scene must never
+// change what a saved playlist sends to the lights.
+function snapshot({ name, look, seconds, fade } = {}) {
+  if (!validLook(look, true)) fail('Check the designs in this playlist.')
+  if (
+    !Number.isInteger(seconds * 10) ||
+    seconds < 1 ||
+    seconds > 3600 ||
+    !Number.isInteger(fade * 10) ||
+    fade < 0 ||
+    fade > Math.min(30, seconds) ||
+    typeof seconds !== 'number' ||
+    typeof fade !== 'number'
+  )
+    fail('Use 1–3600 seconds per scene and a fade of up to 30 seconds within that time.')
+  const { fx, pal, colors, bri, sx, ix, blocks, swatches } = look
+  return {
+    name: title(name),
+    seconds,
+    fade,
+    look: blocks
+      ? { bri, blocks: blocks.map(({ color, length }) => ({ color, length })) }
+      : { fx, pal, colors, bri, sx, ix, ...(swatches ? { swatches } : {}) },
+  }
+}
+
+export function editShows(shows = [], update) {
+  if (update.action === 'deletePlaylist') {
+    if (!shows.some((s) => s.id === update.id)) fail('Playlist unavailable.', 404)
+    return shows.filter((s) => s.id !== update.id)
+  }
+  const { id, name, repeats, cues } = update.list || {}
+  if (id !== undefined && !shows.some((s) => s.id === id)) fail('Playlist unavailable.', 404)
+  if (!id && shows.length >= 32) fail('Delete a playlist to make space.')
+  if (
+    !Number.isInteger(repeats) ||
+    repeats < 0 ||
+    repeats > 255 ||
+    !Array.isArray(cues) ||
+    !cues.length ||
+    cues.length > 32 ||
+    cues.some((c) => !c)
+  )
+    fail('Choose a repeat count and add 1–32 scenes.')
+  return [
+    { id: id ?? randomUUID(), name: title(name), repeats, cues: cues.map(snapshot) },
+    ...shows.filter((s) => s.id !== id),
+  ]
+}
+
+const pct = (n) => Math.round((n * 100) / 255)
+const byte = (n) => Number.isInteger(n) && n >= 0 && n <= 255
+function presetLook(p, notes, bank, count) {
+  if (!p || p.playlist || p.win || p.on === false || !Array.isArray(p.seg)) return
+  // WLED can pad saved presets with disabled segments marked stop:0.
+  const segments = p.seg.filter((s) => s && s.stop !== 0)
+  const s = segments[0]
+  if (segments.length > 1) {
+    // Older projects may overlay several effects on the very same strip.
+    // Don't combine independent runs or change any segment boundaries.
+    if (!count || !segments.every((a) => a.start === 0 && a.stop === count)) return
+    notes.add('Overlapping effects use the first layer only.')
+  }
+  if (
+    !s ||
+    (count && s.stop !== undefined && (!Number.isInteger(s.stop) || s.stop < count)) ||
+    s.on === false ||
+    s.frz ||
+    s.i ||
+    s.mi ||
+    s.of ||
+    s.spc ||
+    s.grp > 1 ||
+    s.start > 0
+  )
+    return
+  if (count && s.stop > count) notes.add('Longer presets are trimmed to the current strip.')
+  const effect = effects.find((e) => e.id === s.fx)
+  if (!effect) return
+  if ([s.sx, s.ix, s.bri, p.bri].some((n) => n !== undefined && !byte(n))) return
+  const colors = ['#ffd498', '#000000', '#000000'].map((fallback, i) => {
+    const c = s.col?.[i]
+    if (!Array.isArray(c) || c.length < 3 || !c.slice(0, 3).every(byte))
+      return effect.colors?.[i] || fallback
+    if (c[3]) notes.add('White channels are omitted in RGB previews and playback.')
+    return (
+      '#' +
+      c
+        .slice(0, 3)
+        .map((n) => n.toString(16).padStart(2, '0'))
+        .join('')
+    )
+  })
+  const slider = (v, def) => (v === undefined ? def : s.fx === 83 ? v + 1 : pct(v))
+  if (p.bri === undefined) notes.add('Missing brightness defaults to 80%.')
+  if (s.rev || s.o1 || s.o2 || s.o3 || s.c1 || s.c2 || s.c3)
+    notes.add('Uses studio wiring and standard effect options.')
+  if (effect.pal && !s.pal) notes.add('Default palettes use the studio equivalent.')
+  const look = {
+    fx: s.fx,
+    pal: effect.pal === 0 ? 0 : s.fx === 9 ? 11 : s.pal || effect.pal,
+    colors,
+    bri: pct(((p.bri ?? 204) * (s.bri ?? 255)) / 255),
+    sx: slider(s.sx, effect.sx),
+    ix: slider(s.ix, effect.ix),
+  }
+  if (look.pal >= 128) {
+    look.swatches = bank.get(look.pal)
+    if (look.swatches) notes.add('Custom colors require the same palettes on WLED.')
+  }
+  return validLook(look, true) ? look : undefined
+}
+
+function tenths(value, index, fallback) {
+  const n = Array.isArray(value) ? value[Math.min(index, value.length - 1)] : value
+  return Number.isInteger(n) && n >= 0 ? n / 10 : fallback
+}
+
+// Read only the preset fields supported by the studio. Never return or replay
+// raw WLED commands, macros, network metadata or nested playlists.
+export function importShows(raw, bank = new Map(), count) {
+  const result = []
+  const label = (id) =>
+    typeof raw[id]?.n === 'string' && raw[id].n.trim() ? raw[id].n.trim().slice(0, 50) : 'Preset ' + id
+  for (const [key, entry] of Object.entries(raw ?? {})) {
+    const p = entry?.playlist
+    if (!savedId(Number(key)) || !Array.isArray(p?.ps)) continue
+    const cues = [],
+      skipped = [],
+      notes = new Set()
+    if (p.r || p.repeat < 0) notes.add('Shuffle is off in this copy.')
+    if (p.end) notes.add('The last scene stays on instead of loading an end preset.')
+    if (p.ps.length > 32) notes.add('Only the first 32 steps were read.')
+    for (const [i, id] of p.ps.slice(0, 32).entries()) {
+      const look = savedId(id) && presetLook(raw[id], notes, bank, count)
+      if (!look) {
+        skipped.push(savedId(id) ? label(id) : 'Step ' + (i + 1))
+        continue
+      }
+      const duration = tenths(p.dur, i, 10)
+      const seconds = Math.min(3600, Math.max(1, duration))
+      const transition = tenths(p.transition, i, 0)
+      const fade = Math.min(seconds, 30, transition)
+      if (seconds !== duration || fade !== transition)
+        notes.add('Some timings were adjusted to the studio limits.')
+      cues.push({ name: label(id), look, seconds, fade })
+    }
+    const repeats = Number.isInteger(p.repeat) ? Math.min(255, Math.abs(p.repeat)) : 0
+    result.push({
+      source: Number(key),
+      list: { name: label(key), repeats, cues },
+      skipped,
+      notes: [...notes],
+    })
+  }
+  return result
+}
+
+// WLED exposes custom palette samples at the end of its paginated palx
+// endpoint. Read only the pages needed by imported or queued designs.
+export async function paletteBank(ids, page) {
+  const needed = new Set(ids.filter((id) => Number.isInteger(id) && id >= 128 && id <= 255))
+  const bank = new Map()
+  if (!needed.size) return bank
+  const first = await page(0)
+  if (!Number.isInteger(first?.m) || first.m < 0 || first.m > 255) return bank
+  for (let i = first.m; i >= Math.max(0, first.m - 15) && needed.size; i--) {
+    const data = i === 0 ? first : await page(i)
+    let custom = false
+    for (const [key, colors] of Object.entries(data?.p ?? {})) {
+      const id = Number(key)
+      if (id >= 128) custom = true
+      if (
+        !needed.has(id) ||
+        !Array.isArray(colors) ||
+        colors.length < 2 ||
+        colors.length > 32 ||
+        !colors.every((c) => Array.isArray(c) && c.length === 4 && c.every(byte))
+      )
+        continue
+      bank.set(
+        id,
+        colors.map(
+          (c) =>
+            '#' +
+            c
+              .slice(1)
+              .map((n) => n.toString(16).padStart(2, '0'))
+              .join(''),
+        ),
+      )
+      needed.delete(id)
+    }
+    if (!custom) break
+  }
+  return bank
+}
+
+// One server-owned timer per controller. Each step is serialized with normal
+// commands, and a stop invalidates even a step waiting on a status read.
+export function createPlayer(output) {
+  let current = null,
+    error = ''
+  function stop() {
+    if (current) clearTimeout(current.timer)
+    current = null
+    error = ''
+  }
+  function dismiss() {
+    error = ''
+  }
+  function status() {
+    if (!current) return { error }
+    const { list, index, cycle } = current
+    return {
+      runId: current.runId,
+      id: list.id,
+      name: list.name,
+      scene: list.cues[index].name,
+      index,
+      total: list.cues.length,
+      cycle,
+      repeats: list.repeats,
+    }
+  }
+  async function start(list, count, check) {
+    if (current) fail('Stop the current playlist before starting another.', 409)
+    stop()
+    const run = { list, runId: randomUUID(), cycle: 1, index: 0 }
+    current = run
+    function active() {
+      if (run !== current) fail('Playback stopped.', 409)
+      check()
+    }
+    async function step(first) {
+      try {
+        active()
+        const cue = list.cues[run.index]
+        const began = performance.now()
+        await output.apply(cue.look, count, active, run)
+        active()
+        run.timer = setTimeout(
+          () => {
+            if (current !== run) return
+            if (++run.index === list.cues.length) {
+              if (list.repeats && run.cycle >= list.repeats) return stop()
+              run.index = 0
+              run.cycle++
+            }
+            void step(false)
+          },
+          Math.max(100, cue.seconds * 1000 - (performance.now() - began)),
+        )
+        run.timer.unref()
+      } catch (e) {
+        if (current === run) {
+          stop()
+          error = e.status ? e.message : 'Check the controller before restarting.'
+        }
+        if (first) throw e
+      }
+    }
+    await step(true)
+    return status()
+  }
+  return { start, stop, status, dismiss }
+}

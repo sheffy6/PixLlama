@@ -172,6 +172,69 @@ export const effects = [
     0,
     ['#f02834', '#ffc760', '#19bd50'],
   ],
+  [
+    37,
+    'Chase 2',
+    'Motion',
+    'Two colors chase each other along the strip in alternating groups.',
+    0,
+    'Width',
+    42,
+    52,
+    ['#f13835', '#20bf72', '#ffd69b'],
+  ],
+  [
+    11,
+    'Scan Dual',
+    'Motion',
+    'Two mirrored lights sweep back and forth from the edges.',
+    0,
+    'Width',
+    35,
+    46,
+    ['#3af4ea', '#000410'],
+  ],
+  [
+    97,
+    'Plasma',
+    'Motion',
+    'Two waves collide and pull shifting bands of color across the roof.',
+    36,
+    'Intensity',
+    42,
+    71,
+  ],
+  [
+    107,
+    'Noise Pal',
+    'Ambient',
+    'An evolving field of color rolls gently along the lights.',
+    13,
+    'Scale',
+    30,
+    58,
+  ],
+  [115, 'Blends', 'Ambient', 'Soft pools of changing color melt into one another.', 49, 'Blend', 29, 64],
+  [
+    101,
+    'Pacifica',
+    'Ambient',
+    'Layers of deep blue and turquoise rise and fall like ocean swells.',
+    51,
+    'Intensity',
+    42,
+    67,
+  ],
+  [
+    65,
+    'Palette',
+    'Motion',
+    'Scroll a continuous gradient of palette colors around the house.',
+    50,
+    'Scale',
+    28,
+    48,
+  ],
 ].map(([id, name, category, description, pal, secondary, sx, ix, colors]) => ({
   id,
   name,
@@ -194,6 +257,7 @@ export const palettes = [
   [55, 'Aurora 2', 'Northern lights', '06cb32 8dff09 17e4aa ff4880 9c44fd'],
   [50, 'Aurora', 'Aurora', '05144e 08d653 00fa0a 00ed81 015347'],
   [9, 'Ocean', 'Ocean', '101085 000adf 119999 0893ff 72ffdf 10dbff'],
+  [51, 'Atlantica', 'Atlantica', '001021 002944 005b79 007875 00a575 4fc29b'],
   [13, 'Sunset', 'Sunset', 'f2130b ff9700 fb5965 c500cb 5400d2 0406f5'],
   [35, 'Fire', 'Fire', '630402 cc2205 ff6906 ffab0a ffe645 ffffe3'],
   [49, 'Sakura', 'Sakura', 'ec1608 ff552f ee2255 ff6f92 f5061a'],
@@ -209,9 +273,19 @@ export const palettes = [
     .map((c) => '#' + c),
 }))
 
-export function validLook(d) {
+export function validLook(d, allowCustom = false) {
   if (d && typeof d === 'object' && 'blocks' in d) return !('fx' in d) && validPattern(d)
   const effect = effects.find((e) => e.id === d?.fx)
+  const custom =
+    allowCustom &&
+    Number.isInteger(d?.pal) &&
+    d.pal >= 128 &&
+    d.pal <= 255 &&
+    Array.isArray(d.swatches) &&
+    d.swatches.length > 1 &&
+    d.swatches.length <= 32 &&
+    d.swatches.every((v) => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v))
+  if (d?.swatches !== undefined && !custom) return false
   const pct = (n) => Number.isInteger(n) && n >= 0 && n <= 100
   const size = (n) => Number.isInteger(n) && n >= 1 && n <= 256
   return (
@@ -223,15 +297,15 @@ export function validLook(d) {
       ? d.pal === 0
       : d.fx === 9
         ? d.pal === 11
-        : palettes.some((p) => p.id === d.pal)) &&
+        : custom || palettes.some((p) => p.id === d.pal)) &&
     Array.isArray(d.colors) &&
     d.colors.length === 3 &&
     d.colors.every((v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v))
   )
 }
 
-export function nativeState(d, device, ownPixels = false) {
-  if (!validLook(d)) throw new Error('Invalid effect settings.')
+export function nativeState(d, device, ownPixels = false, allowCustom = false) {
+  if (!validLook(d, allowCustom)) throw new Error('Invalid effect settings.')
   const seg = device.state.seg
   const count = device.info.leds.count
   if (
@@ -256,7 +330,7 @@ export function nativeState(d, device, ownPixels = false) {
   const name = fx === 84 ? 'Solid Pattern Tri' : effects.find((e) => e.id === fx).name
   if (
     device.effects[fx] !== name ||
-    (pal && device.palettes[pal] !== palettes.find((p) => p.id === pal).name)
+    (pal && !d.swatches && device.palettes[pal] !== palettes.find((p) => p.id === pal).name)
   )
     throw new Error('This WLED build does not have the expected effect or palette.')
   const colors = blocks ? [0, 1, 2].map((i) => blocks[i]?.color ?? '#000000') : d.colors

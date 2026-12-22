@@ -31,15 +31,16 @@ function sampler(look: Design, n: number) {
     return (i: number): [RGB, number] => [strip[i], 1]
   }
   const [a, b, c] = look.colors.map(rgb)
-  const palette = (
-    look.pal === 2
+  const palette =
+    look.swatches?.map(rgb) ??
+    (look.pal === 2
       ? [look.colors[0]]
       : look.pal === 5
         ? look.colors
         : look.pal
           ? paletteOf(look.pal).colors
           : look.colors
-  ).map(rgb)
+    ).map(rgb)
   const { fx } = look,
     rate = look.sx / 100,
     amount = look.ix / 100
@@ -69,6 +70,39 @@ function sampler(look: Design, n: number) {
             x * 2 ** (Math.floor(ix / 29) - 4) + (seconds * (2 + Math.floor(sx / 4))) / 65.536,
           ),
           1,
+        ]
+      case 11: {
+        const pos = wave(t * 0.28) * 0.5
+        return [Math.abs(Math.min(x, 1 - x) - pos) < 0.005 + 0.1 * amount ? a : b, 1]
+      }
+      case 37: {
+        const width = 1 + Math.floor(amount * 18)
+        const band = Math.floor((i + t * 20) / width) % 3
+        return [band === 0 ? a : band === 1 ? b : c, 1]
+      }
+      case 65:
+        return [gradient(palette, x * (1 + amount * 5) - t * 0.12), 1]
+      case 97: {
+        const sum = wave(3 * x + t * 0.57) + wave(5 * x - t * 0.41)
+        return [gradient(palette, sum * 0.4 + t * 0.09), 0.32 + amount * 0.34 + sum * 0.17]
+      }
+      case 101:
+        return [
+          gradient(palette, 0.1 + wave(x * 2 + t * 0.11) * 0.5 + wave(x * 5 - t * 0.27) * 0.32),
+          0.45 + amount * 0.3 + wave(8 * x + t * 0.38) * 0.25,
+        ]
+      case 107:
+        return [
+          gradient(
+            palette,
+            0.5 * wave(x * (1 + amount * 3) + t * 0.1) + 0.35 * wave(x * 7 - t * 0.13) + t * 0.08,
+          ),
+          1,
+        ]
+      case 115:
+        return [
+          gradient(palette, 0.5 * wave(x * 2 + t * 0.13) + 0.48 * wave(x * 4 - t * 0.15) + t * 0.24),
+          0.6 + amount * 0.4,
         ]
       case 13:
         return [
@@ -191,13 +225,20 @@ function bulb(color: RGB) {
   return sprite
 }
 
-type Props = { layout?: Layout; count?: number } & (
+type Props = { layout?: Layout; count?: number; at?: number } & (
   | { look: Design; paused: boolean; reverse?: boolean; feed?: never }
   | { feed: PixelFeed; look?: never; paused?: never; reverse?: never }
 )
-export function Lights({ look, layout, count = 300, paused, reverse, feed }: Props) {
+export function Lights({ look, layout, count = 300, paused, reverse, feed, at }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const time = useRef(1.45)
+  const redraw = useRef<() => void>(() => {})
+  useEffect(() => {
+    if (at !== undefined) {
+      time.current = 1.45 + at
+      redraw.current()
+    }
+  }, [at])
   useEffect(() => {
     const canvas = ref.current!,
       ctx = canvas.getContext('2d')!
@@ -287,8 +328,10 @@ export function Lights({ look, layout, count = 300, paused, reverse, feed }: Pro
     })
     intersection.observe(canvas)
     resize.observe(canvas)
+    redraw.current = paint
     feed?.addEventListener('frame', paint)
     return () => {
+      redraw.current = () => {}
       feed?.removeEventListener('frame', paint)
       cancelAnimationFrame(frame)
       resize.disconnect()
