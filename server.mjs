@@ -578,7 +578,7 @@ export async function createStudio({
   return server
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const dev = process.argv.includes('--dev')
   const port = Number(process.env.PORT || (dev ? 4173 : 4174))
   const tls = dev ? undefined : loadTransport()

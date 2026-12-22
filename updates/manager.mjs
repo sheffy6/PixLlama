@@ -286,7 +286,7 @@ export function manager({
   return { start, request, tick, settled: () => task }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   process.umask(0o077)
   const dataDir = resolve(process.env.STUDIO_DATA_DIR || studioDirectory(base))
   const initial = { tag: 'v' + JSON.parse(readFileSync(join(base, 'package.json'))).version, seq: 0 }
