@@ -39,6 +39,7 @@ export async function fixture({
   playlist = false,
   ignoresFx = false,
   setup = false,
+  updates,
 } = {}) {
   const writes = []
   const reads = []
@@ -183,6 +184,7 @@ export async function fixture({
     controller: setup ? undefined : controller,
     tls,
     network,
+    updates,
   })
   const base = await listen(studio)
   const url = secure ? base.replace('http://127.0.0.1', 'https://localhost') : base

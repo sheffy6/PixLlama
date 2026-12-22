@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Radio,
   RefreshCw,
+  Download,
   Smartphone,
   Spline,
   Wifi,
@@ -21,12 +22,22 @@ import { Photo } from './Lights'
 import { Editor } from './Editor'
 import { TrustedDevices, SignOut, type Session } from './Devices'
 import { Automation } from './Automation'
+import { Updates } from './Updates'
 import './setup.css'
 
 type Config = { needsSetup: boolean; host: string; forcedPreview: boolean }
 type Candidate = { address: string; name: string }
 type Step =
-  'welcome' | 'settings' | 'controller' | 'layout' | 'ready' | 'pair' | 'photo' | 'trace' | 'automation'
+  | 'welcome'
+  | 'settings'
+  | 'controller'
+  | 'layout'
+  | 'ready'
+  | 'pair'
+  | 'photo'
+  | 'trace'
+  | 'automation'
+  | 'updates'
 const demo = defaults(80, 98)
 
 export function useFirstRun(enabled: boolean) {
@@ -195,6 +206,7 @@ export function Setup({
     else go(config?.forcedPreview ? 'welcome' : 'controller')
   }
   if (step === 'automation') return <Automation close={() => go('settings')} />
+  if (step === 'updates') return <Updates close={() => go('settings')} />
   if (step === 'pair')
     return <TrustedDevices session={session} close={() => go(wizard ? 'ready' : 'settings')} />
   if (step === 'photo' || step === 'trace')
@@ -337,6 +349,11 @@ export function Setup({
                 <button onClick={() => go('automation')}>
                   <Cable />
                   Automation
+                  <ChevronRight />
+                </button>
+                <button onClick={() => go('updates')}>
+                  <Download />
+                  Software updates
                   <ChevronRight />
                 </button>
                 <button

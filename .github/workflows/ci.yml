@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_stable:
+        description: Publish the version in package.json as a stable release
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -28,9 +34,96 @@ jobs:
           node-version-file: .nvmrc
           check-latest: true
           package-manager-cache: false
-      - run: npm ci
+      - name: Block vulnerable dependency changes
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=low
       - run: npm test
       - name: Install Chromium and WebKit
         run: npx playwright install --with-deps chromium webkit
       - name: Build and test desktop and mobile layouts
         run: npm run test:browser
+      - name: Verify runtime and build the release package
+        env:
+          PUBLISH_STABLE: ${{ inputs.publish_stable }}
+        run: node updates/build.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main' && github.repository == 'sheffy6/PixLlama' && (github.event_name == 'push' || inputs.publish_stable)
+        with:
+          name: release
+          if-no-files-found: error
+          retention-days: 2
+          path: |
+            pixllama.json.gz
+            release-tag.txt
+            notes.md
+
+  publish:
+    name: Sign and publish
+    needs: tests
+    if: github.ref == 'refs/heads/main' && github.repository == 'sheffy6/PixLlama' && (github.event_name == 'push' || inputs.publish_stable)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      security-events: read
+    steps:
+      # Never check out or run application code in the job with signing and release privileges.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Require successful CodeQL analyses of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          for attempt in {1..60}; do
+            analyses=$(gh api "$api/code-scanning/analyses?ref=refs/heads/main&per_page=50")
+            if jq -e --arg sha "$GITHUB_SHA" '
+              [.[] | select(.commit_sha == $sha and .tool.name=="CodeQL" and .error=="") | .category] |
+              contains(["/language:actions", "/language:javascript-typescript"])' <<< "$analyses"; then
+              break
+            fi
+            if [[ $attempt == 60 ]]; then exit 1; fi
+            sleep 10
+          done
+          gh api --paginate "$api/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100" \
+            --jq '.[] | select(.rule.security_severity_level=="high" or .rule.security_severity_level=="critical" or .rule.severity=="error") | .number' > blocking.txt
+          test ! -s blocking.txt
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Attest the tested package
+        id: sign
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: pixllama.json.gz
+      - name: Verify and publish a versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.sign.outputs.bundle-path }}
+          STABLE: ${{ inputs.publish_stable }}
+        run: |
+          set -euo pipefail
+          tag=$(cat release-tag.txt)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-unstable\.[0-9]+)?$ ]]
+          flags=()
+          if [[ $STABLE == true ]]; then
+            [[ $tag != *-* ]]
+          else
+            [[ $tag == *-unstable."$GITHUB_RUN_NUMBER" ]]
+            flags+=(--prerelease --latest=false)
+          fi
+          cp "$BUNDLE" pixllama.sigstore.json
+          gh attestation verify pixllama.json.gz -R "$GITHUB_REPOSITORY" --bundle pixllama.sigstore.json \
+            --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/main" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PixLlama $tag · build $GITHUB_RUN_NUMBER" --notes-file notes.md "${flags[@]}" \
+            pixllama.json.gz pixllama.sigstore.json
