@@ -1,0 +1,830 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  AudioLines,
+  ArrowLeft,
+  Bookmark,
+  Check,
+  ChevronDown,
+  Heart,
+  ImagePlus,
+  LayoutGrid,
+  PanelsLeftRight,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  Power,
+  Radio,
+  Square,
+  CircleAlert,
+  RefreshCw,
+  Search,
+  Send,
+  SlidersHorizontal,
+  Smartphone,
+  Spline,
+  Trash2,
+  Wifi,
+  WifiOff,
+  X,
+  LoaderCircle,
+} from 'lucide-react'
+import '@fontsource-variable/dm-sans'
+import './style.css'
+import {
+  api,
+  defaults,
+  effects,
+  effectOf,
+  sample,
+  type Block,
+  type Look,
+  type Pattern,
+  type Design,
+  type Studio,
+} from './model'
+import { Brand, Modal, Palettes, Settings } from './components'
+import { Access, TrustedDevices, SignOut, type Session } from './Devices'
+import { Editor } from './Editor'
+import { Lights, Photo } from './Lights'
+import { useController } from './useController'
+import { PatternBuilder, starters } from './PatternBuilder'
+import { useNowPlaying } from './useNowPlaying'
+import { NowPlayingPanel, PlaylistBar } from './NowPlayingPanel'
+
+type Tab = 'Effects' | 'Controls' | 'Patterns' | 'My scenes'
+type Dialog =
+  'photo' | 'editor' | 'palette' | 'controller' | 'phone' | 'save' | 'delete' | 'expand' | null
+const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
+const previews = new Map(effects.map((e) => [e.id, defaults(e.id, 100)]))
+function App({ session }: { session: Session }) {
+  const canManage = session.role === 'owner' || session.role === 'admin'
+  const [look, setPreview] = useState<Look>(() => defaults(80))
+  const [blocks, setBlocks] = useState(starters[0].blocks)
+  const [dragPreview, setDragPreview] = useState<Block[] | null>(null)
+  const [patternScene, setPatternScene] = useState(0)
+  const [patternActive, setPatternActive] = useState(false)
+  const pattern: Pattern = { blocks, bri: look.bri }
+  const design: Design = patternActive ? pattern : look
+  const [studio, setStudio] = useState<Studio>({ layout: null, scenes: [], revision: 0 })
+  const [access, setAccess] = useState('')
+  const [tab, setTab] = useState<Tab>('Effects')
+  const [watching, setWatching] = useState(false)
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [category, setCategory] = useState('All')
+  const [search, setSearch] = useState('')
+  const [favorite, setFavorite] = useState<number[]>(() =>
+    JSON.parse(localStorage.getItem('luma-hearts') || '[]'),
+  )
+  const [paused, setPaused] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [name, setName] = useState('')
+  const [deleting, setDeleting] = useState('')
+  const [notice, setNotice] = useState<{ text: string; failed: boolean }>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const timer = useRef(0)
+  const {
+    controller,
+    checking,
+    offline,
+    sending,
+    live,
+    refresh,
+    observe,
+    stopLive,
+    startLive,
+    edit,
+    power,
+    togglePlaylist,
+    apply,
+  } = useController(toast)
+  const player = useNowPlaying(watching, observe)
+  const playlist = controller?.playlist && (
+    <PlaylistBar
+      device={controller}
+      playlist={controller.playlist}
+      busy={!!sending}
+      pending={sending === 'pause' || sending === 'resume'}
+      toggle={togglePlaylist}
+      watching={watching}
+    />
+  )
+  function watch() {
+    previewOnly()
+    setWatching(true)
+    window.scrollTo({ top: 0 })
+  }
+  function backToPreview() {
+    setWatching(false)
+    refresh()
+  }
+  const powerOff = controller?.on || sending === 'live'
+  function previewOnly() {
+    if (!live) return
+    stopLive()
+    setNotice(undefined)
+  }
+  function setLook(next: Design) {
+    const patterned = 'blocks' in next
+    setPatternActive(patterned)
+    if (patterned) {
+      setBlocks(next.blocks)
+      setPreview({ ...look, bri: next.bri })
+    } else setPreview(next)
+    edit(next)
+  }
+  function save() {
+    setName('')
+    show('save')
+  }
+  const projectVersion = useRef(-1)
+  const editing = useRef(false)
+  const effect = effectOf(look.fx)
+  const designName = patternActive ? 'Pattern' : effect.name
+  const count = controller?.count || 300
+  const layout = studio.layout || sample
+  // A photo can include planned runs. Match a selected run by its points
+  // so a new or reordered layout never maps output to an unrelated path.
+  const [selectedRun, setSelectedRun] = useState(() => localStorage.getItem('luma-playing-run'))
+  const run = useMemo(
+    () => (selectedRun ? layout.paths.findIndex((path) => JSON.stringify(path) === selectedRun) : -1),
+    [layout, selectedRun],
+  )
+  const outputLayout = useMemo(
+    () => (run < 0 ? layout : { ...layout, paths: [layout.paths[run]] }),
+    [layout, run],
+  )
+  function mapOutput(index: number) {
+    const path = index < 0 ? null : JSON.stringify(layout.paths[index])
+    if (path) localStorage.setItem('luma-playing-run', path)
+    else localStorage.removeItem('luma-playing-run')
+    setSelectedRun(path)
+  }
+  const scenes = tab === 'My scenes'
+  useEffect(() => {
+    editing.current = !!dialog
+    if (studio.revision > 0) projectVersion.current = studio.revision
+  }, [studio, dialog])
+  const filtered = effects.filter(
+    (e) =>
+      (category === 'All' ||
+        category === e.category ||
+        (category === 'Favorites' && favorite.includes(e.id))) &&
+      (e.name + ' ' + e.description + ' ' + e.category)
+        .toLowerCase()
+        .includes(search.toLowerCase().trim()),
+  )
+  function show(next: Dialog) {
+    setError('')
+    setDialog(next)
+  }
+  function close() {
+    if (!busy) show(null)
+  }
+  function toast(text: string, failed = false) {
+    clearTimeout(timer.current)
+    setNotice({ text, failed })
+    timer.current = window.setTimeout(() => setNotice(undefined), failed ? 6500 : 3000)
+  }
+  useEffect(() => {
+    let syncing = false
+    async function sync() {
+      if (document.hidden || syncing || editing.current) return
+      syncing = true
+      try {
+        if (projectVersion.current !== -1) {
+          const { revision } = await api<{ revision: number }>('revision')
+          setAccess('')
+          if (revision === projectVersion.current) return
+        }
+        const value = await api<Studio>('studio')
+        if (editing.current) return
+        projectVersion.current = value.revision
+        setStudio(value)
+        setAccess('')
+      } catch (e) {
+        setAccess((e as Error).message)
+      } finally {
+        syncing = false
+      }
+    }
+    function load() {
+      if (document.hidden) return
+      sync()
+    }
+    load()
+    document.addEventListener('visibilitychange', load)
+    const syncId = setInterval(sync, 8000)
+    return () => {
+      document.removeEventListener('visibilitychange', load)
+      clearInterval(syncId)
+    }
+  }, [])
+  async function update(params: object) {
+    const next = await api<Studio>('studio', { ...params, revision: studio.revision })
+    setStudio(next)
+    show(null)
+  }
+  async function submit(fn: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  function choose(next: Design) {
+    setLook(next)
+    if (scenes) {
+      if ('blocks' in next) setPatternScene((n) => n + 1)
+      setTab('blocks' in next ? 'Patterns' : 'Controls')
+    }
+    if (window.scrollY > 90)
+      window.scrollTo({
+        top: 0,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      })
+  }
+  function switchTab(next: Tab) {
+    if (watching) backToPreview()
+    if (next === 'Patterns' && !patternActive) setLook(pattern)
+    if ((next === 'Effects' || next === 'Controls') && patternActive) setLook(look)
+    setTab(next)
+    window.scrollTo({ top: 0 })
+  }
+  function heart(id: number) {
+    const next = favorite.includes(id) ? favorite.filter((i) => i !== id) : [...favorite, id]
+    localStorage.setItem('luma-hearts', JSON.stringify(next))
+    setFavorite(next)
+  }
+  const pause = !watching && !patternActive && (
+    <button
+      className="glass icon"
+      aria-label={paused ? 'Play preview' : 'Pause preview'}
+      title={paused ? 'Play preview' : 'Pause preview'}
+      onClick={() => setPaused(!paused)}
+    >
+      {paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
+    </button>
+  )
+  const photo = watching ? (
+    <Photo
+      key="output"
+      layout={outputLayout}
+      feed={player.feed}
+      count={player.status.device?.count ?? count}
+    />
+  ) : (
+    <Photo
+      layout={layout}
+      paused={paused}
+      look={patternActive && dragPreview ? { ...pattern, blocks: dragPreview } : design}
+      count={count}
+      reverse={controller?.reverse}
+    />
+  )
+  const phoneButton = canManage && (
+    <button
+      className="icon phone"
+      title="Trusted devices"
+      aria-label="Trusted devices"
+      onClick={() => show('phone')}
+    >
+      <Smartphone />
+    </button>
+  )
+  const failure = error && <p role="alert">{error}</p>
+  return (
+    <>
+      <header>
+        <div className="shell row">
+          <Brand />
+          <nav className="row desktop">
+            <button
+              className={!watching && !scenes && !patternActive ? 'active' : ''}
+              onClick={() => switchTab('Effects')}
+            >
+              <LayoutGrid />
+              Studio
+            </button>
+            <button
+              className={!watching && tab === 'Patterns' ? 'active' : ''}
+              onClick={() => switchTab('Patterns')}
+            >
+              <PanelsLeftRight />
+              Patterns
+            </button>
+            <button
+              className={!watching && scenes ? 'active' : ''}
+              onClick={() => switchTab('My scenes')}
+            >
+              <Bookmark />
+              My scenes
+            </button>
+          </nav>
+          <div className="spacer" />
+          {phoneButton}
+          <button
+            className="device"
+            aria-label="Controller status"
+            onClick={() => {
+              show('controller')
+              refresh()
+            }}
+          >
+            <i className={'status ' + (controller ? 'online' : offline || access ? 'offline' : '')} />
+            <span className="device-name">
+              {controller ? 'WLED' : offline || access ? 'Offline' : 'Connecting'}
+            </span>
+            <span className="led-count">{controller ? '·  ' + count + ' LEDs' : ''}</span>
+            <ChevronDown />
+          </button>
+          <div className="row light-actions">
+            <button
+              className="outline power"
+              disabled={!controller || (!!sending && sending !== 'live')}
+              title={
+                controller ? (powerOff ? 'Turn lights off' : 'Turn lights on') : 'Power unavailable'
+              }
+              aria-label={
+                controller ? (powerOff ? 'Turn lights off' : 'Turn lights on') : 'Power unavailable'
+              }
+              aria-busy={sending === 'power'}
+              onClick={power}
+            >
+              {sending === 'power' ? <LoaderCircle className="spin" /> : <Power />}
+              <span>{!controller ? 'Power' : powerOff ? 'Turn off' : 'Turn on'}</span>
+            </button>
+            {watching ? (
+              <button
+                className="primary apply exit-player"
+                onClick={backToPreview}
+                aria-label="Back to preview"
+              >
+                <ArrowLeft /> <span>Back to preview</span>
+                <span>Preview</span>
+              </button>
+            ) : live ? (
+              <button className="apply stop-live" onClick={previewOnly}>
+                <Square fill="currentColor" />
+                Stop live
+              </button>
+            ) : (
+              <button
+                className="primary apply"
+                disabled={!!sending}
+                aria-busy={sending === 'apply'}
+                onClick={() => {
+                  if (controller) apply(design)
+                  else {
+                    show('controller')
+                    refresh()
+                  }
+                }}
+              >
+                {sending === 'apply' ? <LoaderCircle className="spin" /> : <Send />}
+                {sending === 'apply' ? 'Applying…' : 'Apply to lights'}
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+      {!watching && playlist && <div className="shell playlist-wrap">{playlist}</div>}
+      <main
+        className={
+          'shell ' +
+          (watching
+            ? 'watching'
+            : tab === 'Controls'
+              ? 'adjusting'
+              : tab === 'Patterns'
+                ? 'building'
+                : '')
+        }
+      >
+        {access && (
+          <div className="warning" role="alert">
+            {access}
+          </div>
+        )}
+        <section
+          className={live ? 'preview is-live' : 'preview'}
+          aria-label={watching ? 'House LED output' : 'House preview'}
+        >
+          {photo}
+          <div className="overlay row between top">
+            {watching ? (
+              <div className="glass row player-title">
+                <AudioLines />
+                Now playing
+                {layout.paths.length > 1 && (
+                  <label className="output-run" title="Choose where to show the LED output on the photo">
+                    <select
+                      aria-label="Map LED output to"
+                      value={run}
+                      onChange={(event) => mapOutput(Number(event.target.value))}
+                    >
+                      <option value={-1}>All runs</option>
+                      {layout.paths.map((_, index) => (
+                        <option key={index} value={index}>
+                          Run {index + 1}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown />
+                  </label>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="mode glass" role="group" aria-label="Light control">
+                  <button
+                    aria-pressed={!live}
+                    onClick={previewOnly}
+                    title="Preview only, leave the lights as they are"
+                  >
+                    Preview
+                  </button>
+                  <button
+                    className="live-choice"
+                    aria-pressed={live}
+                    disabled={!controller || (!live && !!sending)}
+                    onClick={() => startLive(design)}
+                    title="Apply this design now and send edits directly to the lights"
+                  >
+                    {sending === 'live' && live ? <LoaderCircle className="spin" /> : <Radio />}Live edit
+                  </button>
+                </div>
+                <button
+                  className="glass watch-choice"
+                  onClick={watch}
+                  title="Watch the actual colors from WLED"
+                >
+                  <AudioLines />
+                  Now playing
+                </button>
+                <button
+                  className="glass layout-trigger"
+                  aria-label="Edit layout"
+                  title="Edit layout"
+                  onClick={() => show('editor')}
+                >
+                  <Spline />
+                  <span>Edit layout</span>
+                </button>
+              </>
+            )}
+          </div>
+          <div className="overlay row bottom">
+            {pause}
+            {!watching && (
+              <button className="glass" onClick={() => show('photo')}>
+                <ImagePlus />
+                {layout.photo ? 'Change photo' : 'Upload photo'}
+              </button>
+            )}
+            <div className="spacer" />
+            <button
+              className="glass icon"
+              title="Expand preview"
+              aria-label="Expand preview"
+              onClick={() => show('expand')}
+            >
+              <Maximize />
+            </button>
+          </div>
+        </section>
+        {watching && <NowPlayingPanel {...player}>{playlist}</NowPlayingPanel>}
+        <nav className="mobile row">
+          {(['Effects', 'Controls', 'Patterns', 'My scenes'] as Tab[]).map((t, i) => (
+            <button key={t} className={tab === t ? 'active' : ''} onClick={() => switchTab(t)}>
+              {i === 0 ? (
+                <LayoutGrid />
+              ) : i === 1 ? (
+                <SlidersHorizontal />
+              ) : i === 2 ? (
+                <PanelsLeftRight />
+              ) : (
+                <Bookmark />
+              )}
+              {t}
+            </button>
+          ))}
+        </nav>
+        {patternActive ? (
+          <PatternBuilder
+            key={patternScene}
+            pattern={pattern}
+            compact={scenes}
+            count={count}
+            pitch={layout.pitchInches}
+            preview={setDragPreview}
+            change={setLook}
+            save={save}
+          />
+        ) : (
+          <Settings look={look} setLook={setLook} save={save} openPalette={() => show('palette')} />
+        )}
+        {tab !== 'Patterns' && (
+          <section className="gallery">
+            <div className="row between gallery-title">
+              {scenes ? (
+                <h2>My scenes</h2>
+              ) : (
+                <>
+                  <h2 className="desktop">Effects</h2>
+                  <h2 className="mobile">{effect.name}</h2>
+                </>
+              )}
+              {!scenes && (
+                <div className="search">
+                  <Search />
+                  <input
+                    placeholder="Search effects"
+                    type="search"
+                    aria-label="Search effects"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {search && (
+                    <button aria-label="Clear search" className="icon" onClick={() => setSearch('')}>
+                      <X />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {!scenes && <p className="mobile-caption">{effect.description}</p>}
+            {!scenes && (
+              <div className="filters row">
+                {categories.map((c) => (
+                  <button
+                    key={c}
+                    className={category === c ? 'chosen' : ''}
+                    aria-pressed={category === c}
+                    onClick={() => setCategory(c)}
+                  >
+                    {c === 'Favorites' && <Heart />}
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="grid">
+              {scenes
+                ? studio.scenes.map((scene) => (
+                    <div className="tile scene" key={scene.id}>
+                      <button className="select" onClick={() => choose(scene.look)}>
+                        <Lights look={scene.look} paused={paused} />
+                        <strong>{scene.name}</strong>
+                        <small>
+                          {'blocks' in scene.look ? 'Pattern' : effectOf(scene.look.fx).name}
+                        </small>
+                      </button>
+                      <button
+                        className="icon favorite"
+                        aria-label={'Delete ' + scene.name}
+                        onClick={() => {
+                          setDeleting(scene.id)
+                          show('delete')
+                        }}
+                      >
+                        <Trash2 />
+                      </button>
+                    </div>
+                  ))
+                : filtered.map((e) => (
+                    <div key={e.id} className={'tile ' + (e.id === look.fx ? 'selected' : '')}>
+                      <button
+                        className="select"
+                        aria-pressed={e.id === look.fx}
+                        onClick={() => {
+                          if (look.fx !== e.id) choose(defaults(e.id, look.bri))
+                        }}
+                      >
+                        <Lights look={previews.get(e.id)!} paused={paused} />
+                        <strong>{e.name}</strong>
+                      </button>
+                      <button
+                        className="icon favorite"
+                        aria-label={'Favorite ' + e.name}
+                        aria-pressed={favorite.includes(e.id)}
+                        onClick={() => heart(e.id)}
+                      >
+                        <Heart fill={favorite.includes(e.id) ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+                  ))}
+            </div>
+            {scenes && !studio.scenes.length && (
+              <div className="empty">
+                <Bookmark />
+                <h3>Save your first scene</h3>
+                <p>Keep the effect, colors and brightness together for next time.</p>
+                <button
+                  className="outline"
+                  onClick={() => {
+                    setName('')
+                    show('save')
+                  }}
+                >
+                  Save current scene
+                </button>
+              </div>
+            )}
+            {!scenes && !filtered.length && (
+              <div className="empty">
+                <p>
+                  {category === 'Favorites' && !favorite.length
+                    ? 'Tap the heart on an effect to keep it here.'
+                    : 'No matching effects.'}
+                </p>
+                <button
+                  className="outline"
+                  onClick={() => {
+                    setCategory('All')
+                    setSearch('')
+                  }}
+                >
+                  Show all effects
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+      {dialog === 'expand' && (
+        <Modal
+          title={
+            watching
+              ? 'Now playing · ' +
+                (player.status.device
+                  ? player.status.device.on
+                    ? player.status.device.effect
+                    : 'Lights off'
+                  : player.status.message || 'Connecting…')
+              : designName + ' preview'
+          }
+          kind="expanded"
+          close={close}
+        >
+          {photo}
+          <div className="row overlay bottom">
+            {pause}
+            <div className="spacer" />
+            <button aria-label="Shrink preview" className="glass icon" onClick={close}>
+              <Minimize />
+            </button>
+          </div>
+        </Modal>
+      )}
+      {(dialog === 'photo' || dialog === 'editor') && (
+        <Editor
+          close={close}
+          count={count}
+          layout={layout}
+          upload={dialog === 'photo'}
+          commit={async (d) => {
+            await update({ action: 'layout', layout: d })
+            toast('House layout saved')
+          }}
+        />
+      )}
+      {dialog === 'palette' && <Palettes look={look} close={close} choose={setLook} />}
+      {dialog === 'phone' && <TrustedDevices close={close} session={session} />}
+      {dialog === 'controller' && (
+        <Modal title="Controller" close={close}>
+          <div className="row controller">
+            {controller ? <Wifi /> : <WifiOff />}
+            <div>
+              <strong>WLED controller</strong>
+              <p>{controller?.host || 'Disconnected'}</p>
+            </div>
+            <div className="spacer" />
+            {checking && <LoaderCircle className="spin" />}
+          </div>
+          {controller ? (
+            <dl>
+              {[
+                ['Firmware', 'WLED ' + controller.version],
+                [
+                  'Layout',
+                  count +
+                    ' LEDs · ' +
+                    controller.segments +
+                    ' segment' +
+                    (controller.segments !== 1 ? 's' : ''),
+                ],
+                ['On the lights', controller.on ? controller.effect : 'Off'],
+              ].map(([k, v]) => (
+                <div className="row between" key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p>{checking ? 'Checking connection…' : access || offline || 'Checking connection…'}</p>
+          )}
+          <p className="note">
+            Apply to lights turns on the lights with your preview. The power button keeps the last
+            effect.
+          </p>
+          <div className="row modal-actions">
+            <button className="outline" onClick={refresh} disabled={checking}>
+              <RefreshCw />
+              Refresh
+            </button>
+            {session.role !== 'owner' && <SignOut />}
+            {canManage && (
+              <button className="outline" onClick={() => show('phone')}>
+                <Smartphone />
+                Trusted devices
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+      {dialog === 'save' && (
+        <Modal title="Save scene" close={close}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit(async () => {
+                await update({ action: 'save', name, look: design })
+                toast('Saved to My scenes')
+              })
+            }}
+          >
+            <p>
+              Save {patternActive ? 'this pattern' : effect.name} and its settings in the studio for use
+              on paired devices.
+            </p>
+            <label className="label">
+              Scene name
+              <input
+                type="text"
+                required
+                autoFocus
+                maxLength={50}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Christmas Eve"
+              />
+            </label>
+            {failure}
+            <div className="row modal-actions end">
+              <button type="button" onClick={close}>
+                Cancel
+              </button>
+              <button className="primary" disabled={busy || !name.trim()}>
+                <Bookmark />
+                Save scene
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {dialog === 'delete' && (
+        <Modal title="Delete scene?" close={close}>
+          <p>
+            Remove “{studio.scenes.find((s) => s.id === deleting)?.name}” from the studio and paired
+            devices?
+          </p>
+          {failure}
+          <div className="row modal-actions end">
+            <button onClick={close}>Cancel</button>
+            <button
+              className="danger"
+              disabled={busy}
+              onClick={() =>
+                submit(async () => {
+                  await update({ action: 'delete', id: deleting })
+                  toast('Scene removed')
+                })
+              }
+            >
+              Delete
+            </button>
+          </div>
+        </Modal>
+      )}
+      {notice && (
+        <div
+          className={'toast row' + (notice.failed ? ' failed' : '')}
+          role={notice.failed ? 'alert' : 'status'}
+        >
+          {notice.failed ? <CircleAlert /> : <Check />}
+          {notice.text}
+        </div>
+      )}
+    </>
+  )
+}
+createRoot(document.getElementById('root')!).render(
+  <Access>{(session) => <App session={session} />}</Access>,
+)

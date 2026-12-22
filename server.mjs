@@ -1,0 +1,381 @@
+import http from 'node:http'
+import { lookup } from 'node:dns/promises'
+import https from 'node:https'
+import { loadTransport, privateIp, oldBookmark } from './transport.mjs'
+import { trustedDevices } from './trusted-devices.mjs'
+import { randomUUID } from 'node:crypto'
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
+import { resolve, extname, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { validLook } from './src/catalog.mjs'
+import { lightOutput } from './controller.mjs'
+import { createPeek } from './now-playing.mjs'
+
+const root = fileURLToPath(new URL('.', import.meta.url))
+const dist = resolve(root, 'dist')
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+}
+const fail = (status, message) => {
+  throw Object.assign(new Error(message), { status })
+}
+async function body(req, limit = 16384) {
+  if (!req.headers['content-type']?.startsWith('application/json')) fail(415, 'JSON required.')
+  const parts = []
+  let length = 0
+  for await (const chunk of req) {
+    if ((length += chunk.length) > limit) fail(413, 'Photo too large. Choose a smaller image.')
+    parts.push(chunk)
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts).toString())
+  } catch {
+    fail(400, 'Invalid request.')
+  }
+}
+
+function validateLayout(layout) {
+  if (
+    !layout ||
+    (layout.photo !== null &&
+      !(
+        typeof layout.photo === 'string' &&
+        layout.photo.length < 6_000_000 &&
+        /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(layout.photo)
+      ))
+  )
+    return false
+  return (
+    (layout.pitchInches === undefined ||
+      (Number.isFinite(layout.pitchInches) && layout.pitchInches > 0 && layout.pitchInches <= 120)) &&
+    Number.isInteger(layout.shade) &&
+    layout.shade >= 0 &&
+    layout.shade <= 85 &&
+    Array.isArray(layout.paths) &&
+    layout.paths.length > 0 &&
+    layout.paths.length <= 64 &&
+    layout.paths.every(
+      (line) =>
+        Array.isArray(line) &&
+        line.length >= 2 &&
+        line.length <= 500 &&
+        line.every(
+          (p) =>
+            Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1),
+        ),
+    )
+  )
+}
+
+export async function createStudio({
+  dataDir = resolve(root, '.luma'),
+  controller,
+  dev = false,
+  tls,
+} = {}) {
+  await mkdir(dataDir, { recursive: true, mode: 0o700 })
+  // A new installation stays in preview until the owner supplies a controller.
+  if (controller === undefined) {
+    try {
+      controller = await readFile(resolve(dataDir, 'controller-url'), 'utf8')
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err
+    }
+  }
+  controller = controller?.trim().replace(/\/+$/, '')
+  const trust = trustedDevices(dataDir)
+  const hosts = tls?.hosts ?? []
+  const projectFile = resolve(dataDir, 'studio.json')
+  let project
+  try {
+    project = JSON.parse(await readFile(projectFile, 'utf8'))
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e
+    project = { revision: 0, layout: null, scenes: [] }
+  }
+  let saving = false
+  async function save(update) {
+    if (saving || update.revision !== project.revision)
+      fail(409, 'The studio changed on another device. Refresh and try again.')
+    const next = { ...project, revision: project.revision + 1 }
+    if (update.action === 'layout') {
+      if (!validateLayout(update.layout)) fail(400, 'Check the photo and finish tracing each run.')
+      next.layout = update.layout
+    } else if (update.action === 'save') {
+      const { name, look } = update
+      if (typeof name !== 'string' || !name.trim() || name.length > 50 || !validLook(look))
+        fail(400, 'Check your scene settings.')
+      if (project.scenes.length >= 200) fail(400, 'Delete a scene to make space.')
+      next.scenes = [{ id: randomUUID(), name: name.trim(), look }, ...project.scenes]
+    } else if (update.action === 'delete') {
+      next.scenes = project.scenes.filter((s) => s.id !== update.id)
+    } else fail(400, 'Unknown action.')
+    saving = true
+    try {
+      await writeFile(projectFile + '.tmp', JSON.stringify(next), { mode: 0o600 })
+      await rename(projectFile + '.tmp', projectFile)
+      project = next
+      return project
+    } finally {
+      saving = false
+    }
+  }
+  async function wled(payload, presets = false) {
+    if (!controller) fail(503, 'Preview only. Set WLED_URL and restart PixLlama to connect your lights.')
+    const reconcile = presets ? null : peek.beginRequest()
+    try {
+      const endpoint = new URL(
+        controller + (presets ? '/presets.json' : payload ? '/json/state' : '/json'),
+      )
+      // macOS can wait several seconds for an IPv6 response from IPv4-only
+      // mDNS boards. Resolve each time so the address can change via DHCP.
+      if (endpoint.protocol === 'http:' && endpoint.hostname.endsWith('.local')) {
+        endpoint.hostname = (await lookup(endpoint.hostname, { family: 4 })).address
+      }
+      const res = await fetch(endpoint, {
+        method: payload ? 'POST' : 'GET',
+        redirect: 'error',
+        signal: AbortSignal.timeout(4000),
+        ...(payload && {
+          body: JSON.stringify(payload),
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      })
+      if (!res.ok) throw new Error()
+      const data = await res.json()
+      reconcile?.(data, !!payload)
+      return data
+    } catch {
+      fail(
+        502,
+        payload
+          ? 'Could not confirm the change. Check WLED before retrying.'
+          : 'Cannot reach WLED. Check Wi-Fi and retry.',
+      )
+    }
+  }
+  let reading
+  const read = () => (reading ??= wled().finally(() => (reading = null)))
+  const output = await lightOutput({ dataDir, wled, read, fetchPresets: () => wled(null, true) })
+  function describe(d, clock) {
+    const count = d.info?.leds?.count
+    if (
+      !Number.isInteger(count) ||
+      count <= 0 ||
+      !Array.isArray(d.state?.seg) ||
+      typeof d.state.on !== 'boolean' ||
+      (d.state.on && (!Number.isInteger(d.state.bri) || d.state.bri < 0 || d.state.bri > 255))
+    )
+      fail(502, 'Unexpected WLED response.')
+    const first = d.state.seg[0]
+    let effect = d.effects?.[first?.fx] || 'WLED output'
+    if (d.info.live) effect = 'Real-time input'
+    else if (d.state.seg.length > 1) effect = d.state.seg.length + ' segments'
+    else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
+    return {
+      version: typeof d.info.ver === 'string' ? d.info.ver : 'unknown',
+      count,
+      segments: d.state.seg.length,
+      effect: typeof effect === 'string' ? effect : 'WLED output',
+      brightness: d.state.on ? d.state.bri : 0,
+      on: d.state.on,
+      reverse: !!first?.rev,
+      host: new URL(controller).host,
+      playlist: output.describePlaylist(d, clock),
+    }
+  }
+  const peek = createPeek({ controller, read: output.status, describe, observe: output.observe })
+  const vite = dev
+    ? await (
+        await import('vite')
+      ).createServer({
+        server: {
+          middlewareMode: true,
+          fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.luma/**'] },
+        },
+      })
+    : null
+  const server = tls
+    ? https.createServer({ cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2' })
+    : http.createServer()
+  server.on('request', async (req, res) => {
+    const json = (obj, status = 200) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(obj))
+    }
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('X-Frame-Options', 'DENY')
+    try {
+      const port = server.address().port
+      const host = req.headers.host?.toLowerCase()
+      const secure = !!req.socket.encrypted
+      const origin = (secure ? 'https://' : 'http://') + host
+      const address = req.socket.remoteAddress
+      const local = ['127.0.0.1', '::1'].includes(address)
+      const authority = (name) => name + (port === (secure ? 443 : 80) ? '' : ':' + port)
+      // Never infer ownership from Host or any proxy header alone. A request
+      // via the LAN name still has to pair even when sent from the host.
+      const owner =
+        local && (host === authority('localhost') || (!secure && host === authority('127.0.0.1')))
+      const remote =
+        secure && !dev && (local || privateIp(address)) && hosts.some((name) => authority(name) === host)
+      if (!owner && !remote) fail(403, 'Open the studio locally or scan a pairing code.')
+      const path = new URL(req.url, origin).pathname
+      if (path.startsWith('/api/')) {
+        if ((req.headers.origin && req.headers.origin !== origin) || req.headers['x-luma'] !== 'studio')
+          fail(403, 'Open the studio directly.')
+        const get = req.method === 'GET',
+          post = req.method === 'POST'
+        const device = owner ? null : trust.identify(req)
+        if (get && path === '/api/session')
+          return json(owner ? { role: 'owner' } : device ? trust.summary(device) : { role: 'unpaired' })
+        if (post && path === '/api/pair') {
+          if (!remote || owner || !secure) fail(403, 'Open the QR code on the new device.')
+          if (device) fail(409, 'This browser is already paired.')
+          return json(trust.pair(await body(req, 1024), res))
+        }
+        const check = () => {
+          if (!owner) trust.check(device)
+        }
+        check()
+        const input = async (limit) => {
+          const data = await body(req, limit)
+          check()
+          return data
+        }
+        if (post && path === '/api/logout' && device) {
+          trust.logout(device, res)
+          return json({ ok: true })
+        }
+        if (
+          ['/api/devices', '/api/invite', '/api/cancel', '/api/revoke', '/api/issuer'].includes(path)
+        ) {
+          if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage devices.')
+          const urls = hosts.map((name) => 'https://' + authority(name))
+          if (get && path === '/api/devices')
+            return json({ ...trust.list(), urls, issuer: tls?.issuer?.fingerprint256 })
+          if (get && path === '/api/issuer' && tls?.issuer) {
+            res.writeHead(200, {
+              'Content-Type': 'application/x-x509-ca-cert',
+              'Content-Disposition': 'attachment; filename="Studio-CA.cer"',
+            })
+            return res.end(tls.issuer.raw)
+          }
+          if (post && path === '/api/invite')
+            return json(trust.createInvite((await input())?.role, urls, owner))
+          if (post && path === '/api/cancel') {
+            trust.cancel((await input())?.id)
+            return json({ ok: true })
+          }
+          if (post && path === '/api/revoke') {
+            trust.revoke((await input())?.id, owner)
+            return json({ ok: true })
+          }
+          fail(404, 'Unknown request.')
+        }
+        if (post && path === '/api/power') {
+          const on = (await input())?.on
+          if (typeof on !== 'boolean') fail(400, 'Choose on or off.')
+          return json(await output.power(on, check))
+        }
+        if (device?.role === 'guest') {
+          if (get && path === '/api/remote') {
+            const { on, brightness, effect } = describe(await read())
+            check()
+            return json({
+              on,
+              brightness,
+              effect,
+              scenes: project.scenes.map(({ id, name }) => ({ id, name })),
+            })
+          }
+          if (post && path === '/api/remote/scene') {
+            const { id } = (await input()) || {}
+            const scene = project.scenes.find((s) => s.id === id)
+            if (!scene) fail(404, 'Scene unavailable.')
+            const { ok, on, effect, reverse } = await output.apply(
+              scene.look,
+              describe(await read()).count,
+              check,
+            )
+            return json({ ok, on, effect, reverse })
+          }
+          if (post && path === '/api/remote/brightness') {
+            const percent = (await input())?.percent
+            if (!Number.isInteger(percent) || percent < 1 || percent > 100)
+              fail(400, 'Choose a brightness from 1 to 100%.')
+            return json(await output.brightness(percent, check))
+          }
+          fail(403, 'Guests can use the remote only.')
+        }
+        if (path === '/api/revision' && req.method === 'GET') return json({ revision: project.revision })
+        if (path === '/api/studio') {
+          if (req.method === 'GET') return json(project)
+          if (req.method === 'POST')
+            return json(await save(await input(req.headers['x-layout'] ? 6200000 : 16384)))
+        }
+        if (path === '/api/controller' && req.method === 'GET')
+          return json(describe(await output.status()))
+        if (path === '/api/playlist' && post) {
+          const { action, id } = (await input()) || {}
+          return json(describe(await output.playlist(action, id, check)))
+        }
+        if (path === '/api/playing' && get) {
+          if (device) trust.watch(device, res)
+          return peek.subscribe(res)
+        }
+        if (path === '/api/apply' && req.method === 'POST') {
+          const { look, count } = (await input()) || {}
+          if (!validLook(look)) fail(400, 'Invalid effect settings.')
+          return json(await output.apply(look, count, check))
+        }
+        fail(404, 'Unknown request.')
+      }
+      if (vite) return vite.middlewares(req, res)
+      if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Method not allowed.')
+      const file = resolve(dist, path === '/' ? 'index.html' : '.' + path)
+      const type = mime[extname(file)]
+      if (!file.startsWith(dist + sep) || !type) fail(404, 'File not found.')
+      const bytes = await readFile(file).catch(() =>
+        fail(404, 'File not found. Run npm run build first.'),
+      )
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Content-Security-Policy':
+          "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+      })
+      res.end(bytes)
+    } catch (e) {
+      if (!e.status) console.error(e.message)
+      json({ error: e.status ? e.message : 'Studio error. Check the studio server.' }, e.status || 500)
+    }
+  })
+  return server
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const dev = process.argv.includes('--dev')
+  const port = Number(process.env.PORT || (dev ? 4173 : 4174))
+  const tls = dev ? undefined : loadTransport()
+  const server = await createStudio({
+    dev,
+    tls,
+    controller: process.env.WLED_URL,
+    dataDir: process.env.STUDIO_DATA_DIR,
+  })
+  server.listen(port, dev ? '127.0.0.1' : '0.0.0.0', () => {
+    console.log('PixLlama at ' + (dev ? 'http' : 'https') + '://localhost:' + server.address().port)
+    if (!dev && !process.env.PORT) {
+      const redirect = oldBookmark(server.address().port)
+      redirect.on('error', (e) => console.warn('Old bookmark redirect unavailable', e.code))
+      redirect.listen(4173, '127.0.0.1')
+    }
+  })
+}

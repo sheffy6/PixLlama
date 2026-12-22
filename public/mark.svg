@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <title>PixLlama · Spectrum</title>
+  <path fill="#c8b6ff" d="M17 43C4 26 7 1 13 1c9 0 20 18 21 30h28C63 19 74 1 83 1c6 0 9 25-4 42Z"/>
+  <path fill="#8450d8" d="M21 35c-5-7-7-20-6-24 6 5 9 13 11 20zm54 0c5-7 7-20 6-24-6 5-9 13-11 20z"/>
+  <path fill="#c7b0ff" d="M15 54c-5-13 4-25 14-25 0-7 9-13 16-10 6-7 19-2 21 8 11-1 19 14 15 27 8 12 2 24-9 27-3 9-13 12-24 12s-21-3-24-12c-11-3-17-15-9-27Z"/>
+  <path fill="#f6efff" d="M15 49c-2-10 4-20 14-20 0-7 9-13 16-10 6-7 19-2 21 8 11-1 17 12 15 22L63 69H33Z"/>
+  <path fill="#fff9ef" d="M29 76c0-9 7-17 19-17s19 8 19 17c0 8-8 13-19 13s-19-5-19-13Z"/>
+  <path fill="#211736" d="M40 70q-2-4 3-4h10q5 0 3 4l-5 4q-3 2-6 0Z"/>
+  <path d="M48 73v4m-7 2q4 4 7-2 3 6 7 2" fill="none" stroke="#211736" stroke-width="3.2" stroke-linecap="round"/>
+  <path fill="#18132d" d="M8 36h33v3h14v-3h33v5h4v9h-4v8h-5v5H60v-4h-5v-6h-4v-5h-6v5h-4v6h-5v4H13v-5H8v-8H4v-9h4Z"/>
+  <path fill="#ff769a" d="M14 43h6v8h-6zm46 0h6v8h-6z"/>
+  <path fill="#ffd572" d="M23 43h6v14h-6zm46 0h6v14h-6z"/>
+  <path fill="#44ebcc" d="M32 43h6v8h-6zm46 0h6v8h-6z"/>
+</svg>

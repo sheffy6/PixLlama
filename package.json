@@ -1,0 +1,41 @@
+{
+  "name": "pixllama",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node server.mjs --dev",
+    "build": "tsc --noEmit && vite build",
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "npm run build && node tests/browser.mjs && node tests/live.mjs && node tests/patterns.mjs && node tests/reorder.mjs && node tests/playing.mjs && node tests/playlist.mjs && node tests/devices.mjs",
+    "setup:https": "node transport.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "lucide-react": "^1.94.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "playwright": "^1.55.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  },
+  "license": "MIT",
+  "description": "A local WLED studio for previewing effects, building patterns and watching live LED output.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sheffy6/PixLlama.git"
+  }
+}

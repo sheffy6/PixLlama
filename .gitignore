@@ -1,0 +1,49 @@
+# Studio data, controller settings, local installations and backups
+.luma/
+.pixllama/
+.env
+.env.*
+/deploy/
+backups/
+studio.json
+devices.json
+controller-url
+pixel-state.json
+playlist-override.json
+*.bak
+*.log
+*.tmp
+*.tar*
+*.zip
+
+# Keys, certificates and other local credentials
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*.pub
+id_*
+.npmrc
+
+# Keep photos and ad hoc screenshots private by default
+*.jpg
+*.jpeg
+*.heic
+*.webp
+*.png
+!public/sample-house.png
+!public/apple-touch-icon.png
+!public/favicon.png
+!docs/desktop.png
+!docs/iphone.png
+!brand/options.png
+
+# Dependencies, generated assets and local tools
+node_modules/
+dist/
+.DS_Store
+test-results/
+playwright-report/
+coverage/

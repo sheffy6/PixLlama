@@ -1,0 +1,117 @@
+import { effects as catalog, palettes as swatches } from './catalog.mjs'
+
+export type Effect = {
+  id: number
+  name: string
+  category: string
+  description: string
+  pal: number
+  secondary: string
+  sx: number
+  ix: number
+  colors?: string[]
+}
+export type Palette = { id: number; name: string; label: string; colors: string[] }
+export const effects = catalog as Effect[]
+export const palettes = swatches as Palette[]
+export type Look = { fx: number; pal: number; colors: string[]; bri: number; sx: number; ix: number }
+export type Block = { color: string; length: number }
+export type Pattern = { bri: number; blocks: Block[] }
+export type Design = Look | Pattern
+export type Point = [number, number]
+export type Layout = { photo: string | null; paths: Point[][]; shade: number; pitchInches?: number }
+export type Studio = {
+  layout: Layout | null
+  revision: number
+  scenes: { id: string; name: string; look: Design }[]
+}
+export type Playlist = {
+  id: number
+  name: string
+  override?: boolean
+  current?: string
+  next?: string
+  seconds?: number
+}
+export type Controller = {
+  playlist: Playlist | null
+  version: string
+  count: number
+  segments: number
+  effect: string
+  brightness: number
+  on: boolean
+  reverse: boolean
+  host: string
+}
+export const effectOf = (id: number) => effects.find((e) => e.id === id)!
+export const paletteOf = (id: number) => palettes.find((p) => p.id === id)!
+export function defaults(fx: number, bri = 80): Look {
+  const { pal, colors = [], sx, ix } = effectOf(fx)
+  return {
+    fx,
+    pal,
+    colors: [colors[0] || '#ffd498', colors[1] || '#000000', colors[2] || '#000000'],
+    bri,
+    sx,
+    ix,
+  }
+}
+export const sample: Layout = {
+  photo: null,
+  shade: 16,
+  paths: [
+    [
+      [53, 505],
+      [356, 246],
+      [648, 506],
+    ],
+    [
+      [635, 485],
+      [858, 486],
+      [1053, 403],
+      [1246, 488],
+      [1396, 488],
+    ],
+    [
+      [1381, 509],
+      [1561, 352],
+      [1736, 508],
+    ],
+    [
+      [1451, 316],
+      [1261, 316],
+      [1044, 128],
+      [826, 315],
+      [631, 315],
+    ],
+    [
+      [154, 742],
+      [154, 551],
+      [569, 551],
+      [569, 742],
+    ],
+  ].map((path) => path.map(([x, y]) => [x / 1774, y / 887] as Point)),
+}
+export function studioHeaders() {
+  return { 'X-Luma': 'studio' }
+}
+export function unpaired() {
+  window.dispatchEvent(new Event('studio-unpaired'))
+}
+
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch('/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...studioHeaders(),
+      ...(body && typeof body === 'object' && 'layout' in body ? { 'X-Layout': '1' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  if (res.status === 401) unpaired()
+  const value = await res.json()
+  if (!res.ok) throw new Error(value.error)
+  return value
+}

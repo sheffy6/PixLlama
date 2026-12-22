@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
+  <title>PixLlama · Afterglow</title>
+  <defs>
+    <linearGradient id="tube" x1="12" y1="80" x2="79" y2="19" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#48edd4"/>
+      <stop offset=".31" stop-color="#70baff"/>
+      <stop offset=".56" stop-color="#ab89ff"/>
+      <stop offset=".82" stop-color="#fc83c1"/>
+      <stop offset="1" stop-color="#ffb074"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#tube)" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14 83 28 52V37C15 25 18 9 21 7c9 2 16 10 20 21l9-1c1-10 6-17 15-21 2 12-2 20-5 25l10 11 15 6c1 13-6 19-17 19H55l-3 17"/>
+  </g>
+  <circle cx="55" cy="44" r="4.5" fill="#eadbff"/>
+  <rect x="31" y="57" width="8.5" height="8.5" rx="2.4" fill="#ffd568" transform="rotate(18 35 61)"/>
+  <rect x="27" y="69" width="8.5" height="8.5" rx="2.4" fill="#ff89b9" transform="rotate(18 31 73)"/>
+  <rect x="23" y="81" width="8.5" height="8.5" rx="2.4" fill="#b69bff" transform="rotate(18 27 85)"/>
+</svg>

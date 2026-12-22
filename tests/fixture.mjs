@@ -1,0 +1,182 @@
+import { createStudio } from '../server.mjs'
+import http from 'node:http'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { X509Certificate } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
+import { once } from 'node:events'
+import { WebSocketServer } from 'ws'
+import { effects, palettes } from '../src/catalog.mjs'
+export function data() {
+  const effectsById = [],
+    palettesById = []
+  for (const effect of effects) effectsById[effect.id] = effect.name
+  effectsById[84] = 'Solid Pattern Tri'
+  for (const pal of palettes) palettesById[pal.id] = pal.name
+  return {
+    info: { ver: 'demo', leds: { count: 300 } },
+    state: {
+      on: true,
+      bri: 160,
+      seg: [{ id: 0, on: true, frz: false, fx: 0, start: 0, stop: 300, grp: 1, spc: 0 }],
+    },
+    effects: effectsById,
+    palettes: palettesById,
+  }
+}
+async function listen(server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return 'http://127.0.0.1:' + server.address().port
+}
+export async function fixture({
+  beforeReadReply,
+  secure = false,
+  playlist = false,
+  ignoresFx = false,
+} = {}) {
+  const writes = []
+  const reads = []
+  const device = data()
+  const presets = {
+    42: { n: 'Demo loop', playlist: { ps: [10, 11, 12], dur: [100, 150], repeat: 0 } },
+    10: { n: 'Ocean' },
+    11: { n: 'Sunset' },
+    12: { n: 'Ember' },
+  }
+  if (playlist) {
+    device.info.mac = 'private-test-mac'
+    Object.assign(device.state, { pl: 42, ps: 10 })
+    device.state.seg[0].bri = 255
+  }
+  const lamps = Array(300).fill(null)
+  const fake = http.createServer(async (req, res) => {
+    if (req.url === '/presets.json') return res.end(JSON.stringify(presets))
+    if (req.url === '/json' && req.method === 'GET') {
+      reads.push(req.url)
+      const snapshot = JSON.stringify(device)
+      if (beforeReadReply) await beforeReadReply(reads.length)
+      return res.end(snapshot)
+    }
+    if (req.url === '/json/state' && req.method === 'POST') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      const d = JSON.parse(raw)
+      writes.push(d)
+      const s = d.seg?.[0]
+      if (playlist && Number.isInteger(s?.fx) && !ignoresFx) device.state.pl = -1
+      if (playlist && presets[d.ps]?.playlist) {
+        setTimeout(() => {
+          device.state.pl = d.ps
+          device.state.ps = presets[d.ps].playlist.ps[0]
+        }, 50)
+      }
+      if (s?.i) {
+        if (!device.state.on || !device.state.seg[0].on || s.i.length > 257) {
+          res.writeHead(400)
+          return res.end()
+        }
+        const [offset, ...colors] = s.i
+        if (!device.state.seg[0].frz) lamps.fill(null)
+        lamps.splice(offset, colors.length, ...colors)
+        device.state.seg[0].frz = true
+      } else {
+        if (d.on && !device.state.on)
+          device.state.seg.forEach((item) => {
+            item.frz = false
+          })
+        device.state = {
+          ...device.state,
+          on: d.on ?? device.state.on,
+          bri: d.bri ?? device.state.bri,
+          seg: d.seg ? [{ ...device.state.seg[0], ...s }] : device.state.seg,
+        }
+      }
+      return res.end(JSON.stringify(device.state))
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  const dataDir = await mkdtemp(resolve(tmpdir(), 'pixllama-test-'))
+  const sockets = new WebSocketServer({ server: fake, path: '/ws' })
+  const peek = {
+    colors: Buffer.alloc(300 * 3),
+    subscriptions: [],
+    clients: sockets.clients,
+    notify() {
+      for (const client of sockets.clients)
+        client.send(JSON.stringify({ state: device.state, info: device.info }))
+    },
+  }
+  sockets.on('connection', (client) => {
+    let timer
+    client.send(JSON.stringify({ state: device.state, info: device.info }))
+    client.on('message', (payload) => {
+      const msg = JSON.parse(payload)
+      peek.subscriptions.push(msg)
+      if (msg.lv)
+        timer = setInterval(() => {
+          if (peek.colors) client.send(Buffer.concat([Buffer.from([76, 1]), peek.colors]))
+        }, 50)
+    })
+    client.on('close', () => clearInterval(timer))
+  })
+  const controller = await listen(fake)
+  let tls
+  if (secure) {
+    // Independent short-lived test identity. No system trust or real studio data.
+    const key = resolve(dataDir, 'test.key')
+    const cert = resolve(dataDir, 'test.crt')
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-x509',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=localhost',
+        '-addext',
+        'subjectAltName=DNS:localhost,IP:127.0.0.1',
+        '-out',
+        cert,
+        '-keyout',
+        key,
+      ],
+      { stdio: 'pipe' },
+    )
+    tls = {
+      key: await readFile(key),
+      cert: await readFile(cert),
+      hosts: ['127.0.0.1'],
+      issuer: new X509Certificate(await readFile(cert)),
+    }
+  }
+  const studio = await createStudio({ dataDir, controller, tls })
+  const base = await listen(studio)
+  const url = secure ? base.replace('http://127.0.0.1', 'https://localhost') : base
+  return {
+    url,
+    dataDir,
+    ca: tls?.cert,
+    writes,
+    reads,
+    lamps,
+    device,
+    presets,
+    controller,
+    peek,
+    async close() {
+      for (const socket of sockets.clients) socket.terminate()
+      sockets.close()
+      studio.close()
+      studio.closeAllConnections()
+      fake.close()
+      await rm(dataDir, { recursive: true, force: true })
+    },
+  }
+}
