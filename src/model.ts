@@ -31,6 +31,12 @@ export type Layout = { photo: string | null; paths: Point[][]; shade: number; pi
 export type Cue = { name: string; look: Design; seconds: number; fade: number }
 export type Show = { id?: string; name: string; repeats: number; cues: Cue[] }
 export type ShowStatus = {
+  step?: number
+  ready?: boolean
+  paused?: boolean
+  next?: string
+  seconds?: number
+  remainingMs?: number
   runId?: string
   automated?: boolean
   stopping?: boolean
@@ -72,6 +78,7 @@ export type DeviceInfo = {
 }
 export type Controller = DeviceInfo & {
   targetId: string
+  scene?: string
   playlist: Playlist | null
   effect: string
   brightness: number

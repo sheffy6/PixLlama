@@ -15,7 +15,7 @@ export class PixelFeed extends EventTarget {
 
 type Status = { device?: Controller; message?: string; retrying?: boolean }
 
-export function useNowPlaying(active: boolean, observe: (device: Controller) => void) {
+export function useNowPlaying(active: string | undefined, observe: (device: Controller) => void) {
   const [feed] = useState(() => new PixelFeed())
   const [status, setStatus] = useState<Status>({})
   const [attempt, setAttempt] = useState(0)

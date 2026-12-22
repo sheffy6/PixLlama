@@ -43,7 +43,10 @@ async function observe(engine, phone) {
     for (let i = 0; i < 300; i++) peek.colors.set(palette[Math.floor(i / 18) % palette.length], i * 3)
     await page.goto(f.url)
     await page.locator('.status.online').waitFor()
+    await page.getByText('Connected', { exact: true }).waitFor()
     await tap('Patterns')
+    await until(() => !peek.clients.size)
+    peek.subscriptions.length = 0
     await tap('Winter frost')
     await tap('One more LED')
     const size = page.getByLabel('Group size')

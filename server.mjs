@@ -254,6 +254,7 @@ export async function createStudio({
       if (d.info.live) effect = 'Real-time input'
       else if (d.state.seg.length > 1) effect = d.state.seg.length + ' segments'
       else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
+      const sceneId = output.identifyScene(d)
       return {
         ...details(d),
         feedStatus: peek.status(count),
@@ -262,6 +263,7 @@ export async function createStudio({
         count,
         segments: d.state.seg.length,
         effect: typeof effect === 'string' ? effect : 'WLED output',
+        scene: sceneId && project.scenes.find((s) => s.id === sceneId)?.name,
         brightness: d.state.on ? d.state.bri : 0,
         on: d.state.on,
         reverse: !!first?.rev,
@@ -378,7 +380,7 @@ export async function createStudio({
       const remote =
         secure && !dev && (local || privateIp(address)) && hosts.some((name) => authority(name) === host)
       if (!owner && !remote) fail(403, 'Open the studio at its local address.')
-      const path = new URL(req.url, origin).pathname
+      const { pathname: path, searchParams } = new URL(req.url, origin)
       if (write && updates.blocked()) fail(503, 'PixLlama is restarting. Try again in a moment.')
       if (path === '/api/control') {
         // This is the only endpoint accepting an automation credential.
@@ -611,15 +613,28 @@ export async function createStudio({
           check()
           return json(importShows(data, bank, count))
         }
+        if (post && path === '/api/brightness') {
+          const { percent, targetId, runId, step } = (await input(1024)) || {}
+          if (
+            targetId !== selected.targetId ||
+            !Number.isInteger(percent) ||
+            percent < 1 ||
+            percent > 100
+          )
+            fail(400, 'Choose a brightness from 1 to 100% for the connected lights.')
+          return json(await player.brightness(percent, runId, step, check))
+        }
         if (path === '/api/show') {
-          if (get) return json(player.status())
+          if (get) return json(player.status(searchParams.get('timing') === '1'))
           if (post) {
-            const { action, id, count, revision, targetId, runId } = (await input(1024)) || {}
+            const { action, id, count, revision, targetId, runId, step } = (await input(1024)) || {}
             if (action === 'dismiss') {
               player.dismiss()
               return json(player.status())
             }
             if (action === 'stop') return json(await player.stopAndTurnOff(runId, check))
+            if (['pause', 'resume', 'skip'].includes(action))
+              return json(await player.transport(action, runId, step, check))
             if (action !== 'start' || targetId !== selected.targetId || !Number.isInteger(count))
               fail(400, 'Select a connected controller first.')
             const list = project.playlists?.find((s) => s.id === id)
@@ -638,12 +653,15 @@ export async function createStudio({
           return peek.subscribe(res)
         }
         if (path === '/api/apply' && req.method === 'POST') {
-          const { look, count, live } = (await input()) || {}
+          const { look: design, count, live, sceneId, revision, quick } = (await input()) || {}
+          if ((quick || sceneId) && revision !== project.revision)
+            fail(409, 'Your favorites changed. Refresh and try again.')
+          const look = sceneId ? project.scenes.find((s) => s.id === sceneId)?.look : design
           if (!validLook(look)) fail(400, 'Invalid effect settings.')
-          if (live && player.status().id)
+          if ((live || quick || sceneId) && player.status().id)
             fail(409, 'A playlist is playing. Use Apply to lights to take over.')
           player.stop()
-          return json(await output.apply(look, count, check))
+          return json(await output.apply(look, count, check, undefined, sceneId))
         }
         fail(404, 'Unknown request.')
       }

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Settings as SettingsIcon,
   Heart,
+  House,
   ImagePlus,
   LayoutGrid,
   ListMusic,
@@ -54,6 +55,8 @@ import { useNowPlaying } from './useNowPlaying'
 import { NowPlayingPanel, PlaylistBar } from './NowPlayingPanel'
 import { PlaylistBuilder } from './PlaylistBuilder'
 import { useShowPlayer, PlaybackBar } from './useShowPlayer'
+import { QuickPicks } from './QuickPicks'
+import './dashboard.css'
 
 type Tab = 'Effects' | 'Controls' | 'Patterns' | 'My scenes'
 type Dialog =
@@ -66,6 +69,7 @@ type Dialog =
   | 'delete'
   | 'expand'
   | 'playlists'
+  | 'favorites'
   | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
 const previews = new Map(effects.map((e) => [e.id, defaults(e.id, 100)]))
@@ -95,7 +99,8 @@ function App({ session }: { session: Session }) {
   const [access, setAccess] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState<Tab>('Effects')
-  const [watching, setWatching] = useState(false)
+  const [watching, setWatching] = useState(true)
+  const [hasPreview, setHasPreview] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
@@ -121,6 +126,8 @@ function App({ session }: { session: Session }) {
     power,
     togglePlaylist,
     apply,
+    quick,
+    dim,
   } = useController(toast)
   const showPlayer = useShowPlayer(controller, studio.revision, refresh, !!sending)
   useEffect(() => {
@@ -131,7 +138,6 @@ function App({ session }: { session: Session }) {
       disabled={!loaded}
       onClick={() => {
         previewOnly()
-        if (watching) backToPreview()
         show('playlists')
       }}
     >
@@ -139,7 +145,7 @@ function App({ session }: { session: Session }) {
       Playlists
     </button>
   )
-  const player = useNowPlaying(watching, observe)
+  const player = useNowPlaying(watching ? controller?.targetId : undefined, observe)
   const playlist = !showPlayer.status.id && controller?.playlist && (
     <PlaylistBar
       device={controller}
@@ -157,7 +163,9 @@ function App({ session }: { session: Session }) {
   }
   function backToPreview() {
     setWatching(false)
+    setHasPreview(true)
     refresh()
+    window.scrollTo({ top: 0 })
   }
   const powerOff = controller?.on || sending === 'live'
   function previewOnly() {
@@ -338,35 +346,61 @@ function App({ session }: { session: Session }) {
       <Smartphone />
     </button>
   )
+  const powerLabel = !controller
+    ? 'Connect WLED to control power'
+    : powerOff
+      ? 'Turn lights off'
+      : 'Turn lights on'
+  const powerButton = (
+    <button
+      className="outline power"
+      disabled={!controller || (!!sending && sending !== 'live')}
+      title={powerLabel}
+      aria-label={powerLabel}
+      aria-busy={sending === 'power'}
+      onClick={power}
+    >
+      {sending === 'power' ? <LoaderCircle className="spin" /> : <Power />}
+      <span>{!controller ? 'Power' : powerOff ? 'Turn off' : 'Turn on'}</span>
+    </button>
+  )
+  const navigation = (
+    <>
+      <button
+        className={watching ? 'active' : ''}
+        aria-current={watching ? 'page' : undefined}
+        onClick={watch}
+      >
+        <House />
+        Home
+      </button>
+      {(['Effects', 'Patterns', 'My scenes'] as const).map((t) => {
+        const active = !watching && (tab === t || (t === 'Effects' && tab === 'Controls'))
+        return (
+          <button
+            key={t}
+            className={active ? 'active' : ''}
+            aria-current={active ? 'page' : undefined}
+            onClick={() => switchTab(t)}
+          >
+            {t === 'Effects' ? <LayoutGrid /> : t === 'Patterns' ? <PanelsLeftRight /> : <Bookmark />}
+            {t}
+          </button>
+        )
+      })}
+      {openPlaylists}
+    </>
+  )
   const failure = error && <p role="alert">{error}</p>
   return (
     <>
       <header>
         <div className="shell row">
-          <Brand />
-          <nav className="row desktop">
-            <button
-              className={!watching && !scenes && !patternActive ? 'active' : ''}
-              onClick={() => switchTab('Effects')}
-            >
-              <LayoutGrid />
-              Effects
-            </button>
-            <button
-              className={!watching && tab === 'Patterns' ? 'active' : ''}
-              onClick={() => switchTab('Patterns')}
-            >
-              <PanelsLeftRight />
-              Patterns
-            </button>
-            <button
-              className={!watching && scenes ? 'active' : ''}
-              onClick={() => switchTab('My scenes')}
-            >
-              <Bookmark />
-              My scenes
-            </button>
-            {openPlaylists}
+          <button className="brand-home" aria-label="PixLlama home" onClick={watch}>
+            <Brand />
+          </button>
+          <nav className="row desktop" aria-label="Main">
+            {navigation}
           </nav>
           <div className="spacer" />
           {phoneButton}
@@ -387,67 +421,49 @@ function App({ session }: { session: Session }) {
             <span className="led-count">{controller ? '·  ' + count + ' LEDs' : ''}</span>
             <SettingsIcon />
           </button>
-          <div className="row light-actions">
-            <button
-              className="outline power"
-              disabled={!controller || (!!sending && sending !== 'live')}
-              title={
-                controller
-                  ? powerOff
-                    ? 'Turn lights off'
-                    : 'Turn lights on'
-                  : 'Connect WLED to control power'
-              }
-              aria-label={
-                controller
-                  ? powerOff
-                    ? 'Turn lights off'
-                    : 'Turn lights on'
-                  : 'Connect WLED to control power'
-              }
-              aria-busy={sending === 'power'}
-              onClick={power}
-            >
-              {sending === 'power' ? <LoaderCircle className="spin" /> : <Power />}
-              <span>{!controller ? 'Power' : powerOff ? 'Turn off' : 'Turn on'}</span>
-            </button>
-            {watching ? (
-              <button
-                className="primary apply exit-player"
-                onClick={backToPreview}
-                aria-label="Back to preview"
-              >
-                <ArrowLeft /> <span>Back to preview</span>
-                <span>Preview</span>
-              </button>
-            ) : live ? (
-              <button className="apply stop-live" onClick={previewOnly}>
-                <Square fill="currentColor" />
-                Stop live
-              </button>
-            ) : (
-              <button
-                className="primary apply"
-                disabled={!!sending}
-                aria-busy={sending === 'apply'}
-                onClick={() => {
-                  if (controller) apply(design)
-                  else {
-                    show('controller')
-                    refresh()
-                  }
-                }}
-              >
-                {sending === 'apply' ? <LoaderCircle className="spin" /> : <Send />}
-                {sending === 'apply' ? 'Applying…' : 'Apply to lights'}
-              </button>
-            )}
-          </div>
+          {hasPreview && (
+            <div className="row light-actions">
+              {!watching && powerButton}
+              {watching ? (
+                <button
+                  className="primary apply exit-player"
+                  onClick={backToPreview}
+                  aria-label="Back to preview"
+                >
+                  <ArrowLeft /> <span>Back to preview</span>
+                  <span>Preview</span>
+                </button>
+              ) : live ? (
+                <button className="apply stop-live" onClick={previewOnly}>
+                  <Square fill="currentColor" />
+                  Stop live
+                </button>
+              ) : (
+                <button
+                  className="primary apply"
+                  disabled={!!sending}
+                  aria-busy={sending === 'apply'}
+                  onClick={() => {
+                    if (controller) apply(design)
+                    else {
+                      show('controller')
+                      refresh()
+                    }
+                  }}
+                >
+                  {sending === 'apply' ? <LoaderCircle className="spin" /> : <Send />}
+                  {sending === 'apply' ? 'Applying…' : 'Apply to lights'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </header>
-      <div className="shell">
-        <PlaybackBar player={showPlayer} />
-      </div>
+      {!watching && (
+        <div className="shell">
+          <PlaybackBar player={showPlayer} />
+        </div>
+      )}
       {!watching && playlist && <div className="shell playlist-wrap">{playlist}</div>}
       <main
         className={
@@ -475,7 +491,7 @@ function App({ session }: { session: Session }) {
             {watching ? (
               <div className="glass row player-title">
                 <AudioLines />
-                Now playing
+                {player.status.device ? 'Live output' : 'LED output'}
                 {layout.paths.length > 1 && (
                   <label className="output-run" title="Choose where to show the LED output on the photo">
                     <select
@@ -559,39 +575,74 @@ function App({ session }: { session: Session }) {
             </button>
           </div>
         </section>
-        {watching && <NowPlayingPanel {...player}>{playlist}</NowPlayingPanel>}
-        <nav className="mobile row">
-          {(['Effects', 'Controls', 'Patterns', 'My scenes'] as Tab[]).map((t, i) => (
-            <button key={t} className={tab === t ? 'active' : ''} onClick={() => switchTab(t)}>
-              {i === 0 ? (
-                <LayoutGrid />
-              ) : i === 1 ? (
-                <SlidersHorizontal />
-              ) : i === 2 ? (
-                <PanelsLeftRight />
-              ) : (
-                <Bookmark />
-              )}
-              {t}
-            </button>
-          ))}
-          {openPlaylists}
-        </nav>
-        {patternActive ? (
-          <PatternBuilder
-            key={patternScene}
-            pattern={pattern}
-            compact={scenes}
-            count={count}
-            pitch={layout.pitchInches}
-            preview={setDragPreview}
-            change={setLook}
-            save={save}
-          />
-        ) : (
-          <Settings look={look} setLook={setLook} save={save} openPalette={() => show('palette')} />
+        {watching && (
+          <>
+            <NowPlayingPanel
+              {...player}
+              controller={controller}
+              player={showPlayer}
+              explore={() => switchTab('Effects')}
+              offline={offline}
+              settings={() => {
+                show('controller')
+                refresh()
+              }}
+              dim={dim}
+              power={powerButton}
+              sending={sending}
+            >
+              {playlist}
+            </NowPlayingPanel>
+            {loaded && (
+              <QuickPicks
+                studio={studio}
+                favorite={favorite}
+                heart={heart}
+                player={showPlayer}
+                quick={quick}
+                controller={controller}
+                paused={paused}
+                editing={dialog === 'favorites'}
+                edit={() => show('favorites')}
+                close={close}
+              />
+            )}
+          </>
         )}
-        {tab !== 'Patterns' && (
+        {!watching && tab !== 'Patterns' && (
+          <div className="mobile edit-tools">
+            {tab === 'Controls' ? (
+              <button className="outline" onClick={() => switchTab('Effects')}>
+                <ArrowLeft />
+                Browse effects
+              </button>
+            ) : (
+              <button
+                className="outline"
+                onClick={() => switchTab(patternActive ? 'Patterns' : 'Controls')}
+              >
+                <SlidersHorizontal />
+                Controls
+              </button>
+            )}
+          </div>
+        )}
+        {hasPreview &&
+          (patternActive ? (
+            <PatternBuilder
+              key={patternScene}
+              pattern={pattern}
+              compact={scenes}
+              count={count}
+              pitch={layout.pitchInches}
+              preview={setDragPreview}
+              change={setLook}
+              save={save}
+            />
+          ) : (
+            <Settings look={look} setLook={setLook} save={save} openPalette={() => show('palette')} />
+          ))}
+        {!watching && tab !== 'Patterns' && (
           <section className="gallery">
             <div className="row between gallery-title">
               {scenes ? (
@@ -719,6 +770,9 @@ function App({ session }: { session: Session }) {
           </section>
         )}
       </main>
+      <nav className="mobile row" aria-label="Main">
+        {navigation}
+      </nav>
       {dialog === 'expand' && (
         <Modal
           title={
@@ -779,7 +833,6 @@ function App({ session }: { session: Session }) {
           layout={layout}
           refresh={() => {
             stopLive()
-            setWatching(false)
             refresh()
           }}
           saveLayout={async (layout) => {

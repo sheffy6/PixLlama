@@ -56,7 +56,7 @@ try {
   await phone.getByRole('textbox', { name: 'Device name' }).waitFor()
   await shot(phone, 'family')
   await fill(phone, 'Kitchen')
-  await button(phone, 'Now playing').waitFor()
+  await button(phone, 'Home').waitFor()
   assert.equal(await button(phone, 'Trusted devices').count(), 0)
   await button(phone, 'Settings').tap()
   await phone
@@ -70,7 +70,7 @@ try {
   const entries = await phone.context().cookies()
   assert.ok(entries.some((c) => c.secure && c.httpOnly && c.sameSite === 'Strict'))
   await phone.reload()
-  await button(phone, 'Now playing').tap()
+  await button(phone, 'Home').waitFor()
   await phone.getByText('Connected', { exact: true }).waitFor()
   await button(mac, 'Remove Kitchen').waitFor()
   await button(mac, 'Guest').click()

@@ -344,3 +344,92 @@ for (const held of ['stop', 'poll'])
     await stale
     assert.equal(f.device.state.on, held === 'stop')
   })
+
+test('Home pauses the server clock, skips while paused, rejects stale commands and resumes', async (t) => {
+  const f = await setup(t)
+  const { targetId } = await f.api('controller')
+  const id = (await f.save(list)).playlists[0].id
+  const { runId, step } = await f.start(id)
+  const control = (action, step, code) => f.api('show', { action, runId, step }, code)
+  const paused = await control('pause', step)
+  assert.equal(paused.next, 'Pixels')
+  assert.equal(paused.paused, true)
+  assert.ok(paused.remainingMs > 0 && paused.remainingMs <= 1000)
+  await delay(1060)
+  assert.deepEqual(await f.api('show?timing=1'), paused)
+  await control('skip', step, 409)
+  await f.api('brightness', { targetId, runId, step, percent: 22 }, 409)
+  await f.api('brightness', { targetId, percent: 22 }, 409)
+  assert.equal(f.writes.length, 1)
+  const second = await control('skip', paused.step)
+  assert.equal(second.paused, true)
+  assert.equal(second.index, 1)
+  assert.equal(second.next, 'Stars')
+  const before = f.writes.length
+  await control('skip', paused.step, 409)
+  assert.equal(f.writes.length, before)
+  await f.api('brightness', { targetId, runId, step: second.step, percent: 22 })
+  assert.equal(f.device.state.bri, 56)
+  const resumed = await control('resume', second.step)
+  assert.equal(resumed.paused, false)
+  assert.ok(resumed.remainingMs <= second.remainingMs)
+  await delay(1150)
+  const last = await f.api('show?timing=1')
+  assert.equal(last.index, 2)
+  assert.equal(last.next, undefined)
+  assert.equal(f.device.state.bri, 171)
+  await control('skip', last.step, 409)
+  assert.ok((await control('stop')).offConfirmed)
+})
+
+test('Home refuses a resumed playlist or brightness change after an outside takeover', async (t) => {
+  const f = await setup(t)
+  const { targetId } = await f.api('controller')
+  const id = (await f.save(list)).playlists[0].id
+  for (const action of ['resume', 'brightness']) {
+    const start = await f.start(id)
+    const { runId, step } = await f.api('show', {
+      action: 'pause',
+      runId: start.runId,
+      step: start.step,
+    })
+    f.device.state.seg[0].fx = 9
+    const before = f.writes.length
+    if (action === 'resume') await f.api('show', { action, runId, step }, 409)
+    else await f.api('brightness', { percent: 21, targetId, runId, step }, 409)
+    assert.equal(f.writes.length, before)
+    const status = await f.api('show')
+    assert.match(status.error, /outside/)
+    assert.ok(!status.runId)
+  }
+})
+
+test('quick picks use the saved scene and reject stale data and takeover of a running show', async (t) => {
+  const f = await setup(t)
+  const { count, targetId } = await f.api('controller')
+  const { revision, scenes } = await f.api('studio', {
+    action: 'save',
+    name: 'Lights',
+    look,
+    revision: 0,
+  })
+  const request = { count, targetId, revision, sceneId: scenes[0].id, look: custom, quick: true }
+  await f.api('apply', { ...request, revision: 0 }, 409)
+  await f.api('apply', { ...request, sceneId: 'missing' }, 400)
+  for (const percent of [-1, 0, 101, 1.1, '55']) await f.api('brightness', { percent, targetId }, 400)
+  assert.equal(f.writes.length, 0)
+  await f.api('apply', request)
+  assert.equal(f.device.state.seg[0].fx, 80)
+  assert.equal((await f.api('controller')).scene, 'Lights')
+  await f.api('brightness', { percent: 45, targetId })
+  assert.equal((await f.api('controller')).scene, 'Lights')
+  f.device.state.seg[0].fx = 0
+  f.peek.notify()
+  await delay(350)
+  assert.equal((await f.api('controller')).scene, undefined)
+  const saved = await f.save(list, revision)
+  const run = await f.start(saved.playlists[0].id, saved.revision)
+  await f.api('apply', { ...request, revision: saved.revision }, 409)
+  assert.equal((await f.api('show')).runId, run.runId)
+  await f.api('show', { action: 'stop', runId: run.runId })
+})

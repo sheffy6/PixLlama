@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type Controller, type Design } from './model'
+import { api, type Controller, type Design, type ShowStatus } from './model'
 
-type Action = 'power' | 'apply' | 'live' | 'pause' | 'resume'
+type Action = 'brightness' | 'power' | 'apply' | 'live' | 'pause' | 'resume'
 type Result = { on: boolean; effect?: string; reverse?: boolean; playlist?: Controller['playlist'] }
 
 export function useController(toast: (text: string, failed?: boolean) => void) {
@@ -120,7 +120,19 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     pump()
   }
 
-  async function send(action: Action, look?: Design, on?: boolean) {
+  async function send(
+    action: Action,
+    look?: Design,
+    on?: boolean,
+    options?: {
+      percent?: number
+      runId?: string
+      step?: number
+      quick?: boolean
+      sceneId?: string
+      revision?: number
+    },
+  ) {
     const current = device.current
     if (!current || writing.current) return
     writing.current = true
@@ -129,6 +141,14 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     setSending(action)
     let failed = false
     try {
+      if (action === 'brightness') {
+        const { brightness } = await api<{ brightness: number }>('brightness', {
+          ...options,
+          targetId: current.targetId,
+        })
+        update({ ...current, brightness })
+        return
+      }
       if (action === 'pause' || action === 'resume') {
         const data = await api<Controller>('playlist', {
           action,
@@ -143,6 +163,7 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
         action === 'power'
           ? await api<Result>('power', { on, targetId: current.targetId })
           : await api<Result>('apply', {
+              ...options,
               look,
               count: current.count,
               targetId: current.targetId,
@@ -169,7 +190,7 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
         pendingOff.current = false
         void send('power', undefined, false)
       } else {
-        if (failed || action === 'power' || retry.current) refresh()
+        if (failed || options || action === 'power' || retry.current) refresh()
         pump()
       }
     }
@@ -206,6 +227,10 @@ export function useController(toast: (text: string, failed?: boolean) => void) {
     edit,
     power,
     togglePlaylist,
+    dim: (percent: number, show: ShowStatus) =>
+      send('brightness', undefined, undefined, { percent, runId: show.runId, step: show.step }),
+    quick: (look: Design, revision: number, sceneId?: string) =>
+      send('apply', sceneId ? undefined : look, undefined, { quick: true, revision, sceneId }),
     apply: (look: Design) => send('apply', look),
   }
 }

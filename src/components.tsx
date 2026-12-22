@@ -14,10 +14,10 @@ import { effectOf, paletteOf, palettes, defaults, type Look } from './model'
 
 export function Brand() {
   return (
-    <div className="brand">
+    <span className="brand">
       <img src="/mark.svg" width="40" height="40" alt="" />
       <span>PixLlama</span>
-    </div>
+    </span>
   )
 }
 
@@ -76,6 +76,8 @@ export function Range({
   min = 0,
   max = 100,
   disabled = false,
+  commit,
+  cancel,
 }: {
   title: string
   icon: ReactNode
@@ -84,6 +86,8 @@ export function Range({
   min?: number
   max?: number
   disabled?: boolean
+  commit?: () => void
+  cancel?: () => void
 }) {
   return (
     <label className="range">
@@ -105,6 +109,10 @@ export function Range({
         max={max}
         value={value}
         onChange={(e) => change(+e.target.value)}
+        onPointerUp={commit}
+        onPointerCancel={cancel}
+        onBlur={cancel}
+        onKeyUp={commit}
         style={{ '--filled': ((value - min) / (max - min)) * 100 + '%' } as CSSProperties}
       />
     </label>

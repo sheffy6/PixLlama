@@ -21,6 +21,7 @@ async function exercise(engine, phone) {
     }
     page.setDefaultTimeout(5000)
     await page.goto(f.url)
+    await tap('Effects')
     await page.locator('.status.online').waitFor()
     assert.equal(await btn('Preview').getAttribute('aria-pressed'), 'true')
     if (phone) await tap('Controls')

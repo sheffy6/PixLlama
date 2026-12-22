@@ -53,6 +53,7 @@ async function exercise(engine, phone, touch = false) {
   }
   try {
     await page.goto(f.url)
+    await tap('Effects', page)
     await page.locator('.status.online').waitFor()
     if (phone) await tap('Controls', page)
     await tap('Save scene', page)
