@@ -6,6 +6,8 @@ updates:
       interval: weekly
       day: monday
     groups:
+      vite-toolchain:
+        patterns: ['vite', '@vitejs/plugin-react']
       compatible-updates:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
