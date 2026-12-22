@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { offer, appFiles, modules, unpack, checkRuntime } from '../updates/releases.mjs'
 import { manager } from '../updates/manager.mjs'
 import { workers } from '../updates/worker.mjs'
+import { configuredPorts, loadTransport } from '../transport.mjs'
 import { call, fixture } from './fixture.mjs'
 
 const initial = { tag: 'v0.1.0', seq: 5 }
@@ -282,7 +283,7 @@ test('real supervised HTTPS worker freezes writes, serves the saved studio and r
       '-subj',
       '/CN=localhost',
       '-addext',
-      'subjectAltName=DNS:localhost',
+      'subjectAltName=DNS:localhost,DNS:studio.local,DNS:old.local',
       '-out',
       cert,
       '-keyout',
@@ -294,6 +295,16 @@ test('real supervised HTTPS worker freezes writes, serves the saved studio and r
   s.listen(0, '127.0.0.1')
   await once(s, 'listening')
   const port = s.address().port
+  const bookmarks = createServer((socket) => socket.destroy())
+  bookmarks.listen(0, '127.0.0.1')
+  await once(bookmarks, 'listening')
+  const redirectPort = bookmarks.address().port
+  const legacy = createServer()
+  legacy.listen(0, '127.0.0.1')
+  await once(legacy, 'listening')
+  const aliasPort = legacy.address().port
+  await new Promise((resolve) => legacy.close(resolve))
+  await new Promise((resolve) => bookmarks.close(resolve))
   await new Promise((resolve) => s.close(resolve))
   const ca = readFileSync(cert)
   const env = {
@@ -301,9 +312,12 @@ test('real supervised HTTPS worker freezes writes, serves the saved studio and r
     TLS_CERT: cert,
     TLS_KEY: key,
     TLS_ISSUER: cert,
-    STUDIO_HOST: 'localhost',
+    STUDIO_HOST: 'studio.local',
+    STUDIO_ALIASES: 'old.local',
+    HTTPS_ALIAS_PORT: String(aliasPort),
     WLED_URL: '',
     PORT: String(port),
+    HTTP_REDIRECT_PORT: String(redirectPort),
   }
   const worker = workers({
     dataDir: dir,
@@ -314,8 +328,54 @@ test('real supervised HTTPS worker freezes writes, serves the saved studio and r
   })
   t.after(() => worker.stop())
   const f = { ca, url: 'https://localhost:' + port }
+  for (const invalid of ['unexpected.local', 'localhost', 'bad.local:443', 'old.local/', '*.local'])
+    assert.throws(() => loadTransport({ ...env, STUDIO_ALIASES: invalid }))
   await worker.start(process.cwd())
+  const old = { ca, url: 'https://localhost:' + aliasPort }
+  const oldName = { Host: 'old.local:' + aliasPort }
+  assert.equal((await call(old, 'localhost', 'session', { headers: oldName })).body.role, 'unpaired')
+  assert.equal((await call(f, 'localhost', 'session', { headers: oldName })).status, 403)
+  const net = (await call(old, 'localhost', 'network')).body
+  assert.equal(net.urls[0], 'https://studio.local:' + port)
+  assert.ok(net.aliases.includes('https://old.local:' + aliasPort))
+  assert.equal(net.http, redirectPort)
+  assert.equal(net.redirect, true)
+  assert.equal(net.editable, false)
+  assert.equal(
+    (await call(old, 'localhost', 'network', { data: { https: 8443, http: 8080 } })).status,
+    403,
+  )
+  assert.equal((await call(old, 'localhost', 'automation')).body.urls[0], net.urls[0] + '/api/control')
+  const link = (await call(old, 'localhost', 'invite', { data: { role: 'admin' } })).body.urls[0]
+  assert.equal(new URL(link).origin, net.urls[0])
+  const code = new URLSearchParams(new URL(link).hash.slice(1)).get('pair')
+  const paired = await call(old, 'localhost', 'pair', {
+    headers: { ...oldName, Origin: 'https://' + oldName.Host },
+    data: { code, name: 'Old phone' },
+  })
+  assert.equal(paired.status, 200)
+  const cookie = paired.cookie.split(';')[0]
+  assert.equal(
+    (await call(old, 'localhost', 'session', { headers: oldName, cookie })).body.role,
+    'admin',
+  )
+  assert.equal(
+    (await call(old, 'localhost', 'network', { headers: { ...oldName, Origin: net.urls[0] }, cookie }))
+      .status,
+    403,
+  )
   assert.equal((await call(f, 'localhost', 'updates')).body.tag, initial.tag)
+  const checkBookmarks = async () => {
+    for (const p of [port, redirectPort]) {
+      const response = await fetch('http://127.0.0.1:' + p, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(4000),
+      })
+      assert.equal(response.status, 302)
+      assert.equal(response.headers.get('location'), f.url + '/#')
+    }
+  }
+  await checkBookmarks()
   assert.equal(await worker.freeze(), true)
   assert.equal((await call(f, 'localhost', 'power', { data: { on: true } })).status, 503)
   worker.unfreeze()
@@ -329,4 +389,41 @@ test('real supervised HTTPS worker freezes writes, serves the saved studio and r
   await worker.stop()
   await worker.start(process.cwd())
   assert.equal((await call(f, 'localhost', 'session')).body.role, 'owner')
+  await checkBookmarks()
+  await worker.stop()
+  // An unrelated service on the optional port must never take HTTPS down.
+  bookmarks.listen(redirectPort, '0.0.0.0')
+  await once(bookmarks, 'listening')
+  t.after(() => bookmarks.close())
+  await worker.start(process.cwd())
+  assert.equal((await call(f, 'localhost', 'session')).body.role, 'owner')
+  assert.equal((await call(f, 'localhost', 'network')).body.redirect, false)
+})
+
+test('fresh local installs, upgrades, old launchers and explicit service ports stay distinct', (t) => {
+  const dir = directory(t)
+  const local = { https: 8443, http: 8080, alias: 0, managed: false }
+  assert.deepEqual(configuredPorts(dir, {}), local)
+  writeFileSync(join(dir, 'studio.json'), '{}')
+  assert.deepEqual(configuredPorts(dir, {}), local)
+  const legacy = directory(t)
+  writeFileSync(join(legacy, 'devices.json'), '[]')
+  assert.deepEqual(configuredPorts(legacy, {}), { ...local, https: 4174, http: 0 })
+  assert.deepEqual(configuredPorts(dir, { PIXLLAMA_CHILD: '1' }), {
+    https: 4174,
+    http: 0,
+    managed: true,
+    alias: 0,
+  })
+  const env = { PORT: '443', HTTP_REDIRECT_PORT: '80', HTTPS_ALIAS_PORT: '4174' }
+  assert.deepEqual(configuredPorts(dir, env), { https: 443, http: 80, alias: 4174, managed: true })
+  for (const invalid of [
+    { PORT: '80' },
+    { HTTP_REDIRECT_PORT: '4174' },
+    { PORT: '0' },
+    { PORT: 'bad' },
+    { HTTPS_ALIAS_PORT: '443' },
+    { HTTP_REDIRECT_PORT: '65536' },
+  ])
+    assert.throws(() => configuredPorts(dir, { ...env, ...invalid }))
 })

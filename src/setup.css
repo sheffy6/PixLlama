@@ -220,3 +220,78 @@ header .device svg.lucide {
 .automation-help p {
   margin-bottom: 10px;
 }
+
+.network-panel .net-address {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(104px, 30vw, 136px);
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  border: var(--line);
+  border-radius: 14px;
+  background: #21212d;
+  margin-bottom: 12px;
+}
+.net-address img {
+  display: block;
+  width: 100%;
+  border-radius: 9px;
+}
+.network-panel a,
+.network-panel code {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #d3c6ff;
+  margin-top: 6px;
+  font-weight: 600;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.network-panel a {
+  padding: 6px 0;
+  text-underline-offset: 3px;
+}
+.net-address .outline {
+  margin-top: 8px;
+  font-size: 13px;
+  min-height: 44px;
+  padding: 0 10px;
+}
+.net-other summary {
+  padding: 14px 0;
+  font-size: 14px;
+  color: var(--violet);
+  cursor: pointer;
+}
+.net-other a {
+  margin: 0;
+  padding: 11px 0;
+  font-size: 14px;
+}
+.net-ports {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0;
+  padding-top: 16px;
+  border-top: var(--line);
+  font-size: 14px;
+}
+.net-ports strong {
+  display: block;
+  margin-top: 5px;
+  font-size: 18px;
+}
+.network-panel .setup-device button {
+  display: block;
+  padding-left: 0;
+}
+@media (max-width: 370px) {
+  .network-panel .net-address {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .net-address img {
+    width: 132px;
+    justify-self: center;
+  }
+}

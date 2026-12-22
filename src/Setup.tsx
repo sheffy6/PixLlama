@@ -9,6 +9,7 @@ import {
   ImagePlus,
   LoaderCircle,
   LockKeyhole,
+  Network as NetworkIcon,
   Radio,
   RefreshCw,
   Download,
@@ -25,6 +26,7 @@ import { TrustedDevices, SignOut, type Session } from './Devices'
 import { Automation } from './Automation'
 import { Updates } from './Updates'
 import { AdminPassword } from './AdminLogin'
+import { Network } from './Network'
 import './setup.css'
 
 type Config = { needsSetup: boolean; host: string; forcedPreview: boolean }
@@ -41,6 +43,7 @@ type Step =
   | 'automation'
   | 'updates'
   | 'admin'
+  | 'network'
 const demo = defaults(80, 98)
 
 export function useFirstRun(enabled: boolean) {
@@ -210,6 +213,7 @@ export function Setup({
   }
   if (step === 'automation') return <Automation close={() => go('settings')} />
   if (step === 'updates') return <Updates close={() => go('settings')} />
+  if (step === 'network') return <Network close={() => go('settings')} />
   if (step === 'admin')
     return (
       <AdminPassword
@@ -369,6 +373,13 @@ export function Setup({
                   Automation
                   <ChevronRight />
                 </button>
+                {location.protocol === 'https:' && (
+                  <button onClick={() => go('network')}>
+                    <NetworkIcon />
+                    Network
+                    <ChevronRight />
+                  </button>
+                )}
                 <button onClick={() => go('updates')}>
                   <Download />
                   Software updates

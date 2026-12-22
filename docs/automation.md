@@ -57,7 +57,7 @@ The [RESTful Command integration](https://www.home-assistant.io/integrations/res
 1. Add the API URL and the full authorization header value to Home Assistant’s [secrets.yaml](https://www.home-assistant.io/docs/configuration/secrets/). Replace both placeholders and keep this file private.
 
    ```yaml
-   pixllama_url: 'https://your-studio.local:4174/api/control'
+   pixllama_url: 'https://your-studio.local:8443/api/control'
    pixllama_authorization: 'Bearer YOUR_TOKEN'
    ```
 

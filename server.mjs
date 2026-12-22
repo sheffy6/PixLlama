@@ -1,7 +1,14 @@
 import http from 'node:http'
 import { lookup } from 'node:dns/promises'
-import https from 'node:https'
-import { loadTransport, privateIp, oldBookmark, studioDirectory } from './transport.mjs'
+import {
+  loadTransport,
+  configuredPorts,
+  localPorts,
+  privateIp,
+  redirectServer,
+  studioDirectory,
+  studioListener,
+} from './transport.mjs'
 import { trustedDevices } from './trusted-devices.mjs'
 import { automationAccess, control, playback } from './automation.mjs'
 import { randomUUID } from 'node:crypto'
@@ -82,6 +89,7 @@ export async function createStudio({
   controller,
   dev = false,
   tls,
+  ports,
   network,
   updates = bridge(),
 } = {}) {
@@ -302,14 +310,39 @@ export async function createStudio({
               '**/.pixllama/**',
               '**/.luma/**',
               '**/admin-login.json*',
+              '**/network.json*',
             ],
           },
         },
       })
     : null
-  const server = tls
-    ? https.createServer({ cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2' })
-    : http.createServer()
+  const server = tls ? studioListener(tls) : http.createServer()
+  const activePorts = ports ?? { https: 0, http: 0, alias: 0, managed: false }
+  const settings = localPorts(dataDir, activePorts)
+  let redirect, alias
+  // The same app and access rules serve both HTTPS addresses. Advertise only
+  // the primary port on new invitations and automation links.
+  if (tls && !dev) {
+    server.once('listening', () => {
+      activePorts.https = server.address().port
+      if (activePorts.alias) {
+        alias = studioListener(tls)
+        alias.on('request', (req, res) => server.emit('request', req, res))
+        alias.listen(activePorts.alias, '0.0.0.0')
+        server.once('close', () => alias.close())
+      }
+      function listenForBookmarks(port, address, names) {
+        const listener = redirectServer(names, activePorts.https)
+        listener.on('error', (e) => console.warn('HTTP redirect unavailable on port', port, e.code))
+        listener.listen(port, address)
+        server.once('close', () => listener.close())
+        return listener
+      }
+      if (activePorts.http) redirect = listenForBookmarks(activePorts.http, '0.0.0.0', hosts)
+      if (ports && !ports.managed && ![ports.https, ports.http].includes(4173))
+        listenForBookmarks(4173, '127.0.0.1', [])
+    })
+  }
   server.once('close', () => active.player.stop())
   let writes = 0
   server.once('listening', () =>
@@ -327,13 +360,17 @@ export async function createStudio({
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('X-Frame-Options', 'DENY')
     try {
-      const port = server.address().port
+      const port = req.socket.localPort
       const host = req.headers.host?.toLowerCase()
       const secure = !!req.socket.encrypted
       const origin = (secure ? 'https://' : 'http://') + host
       const address = req.socket.remoteAddress
       const local = ['127.0.0.1', '::1'].includes(address)
       const authority = (name) => name + (port === (secure ? 443 : 80) ? '' : ':' + port)
+      const urlsFor = (p) =>
+        hosts
+          .filter((h) => h !== 'localhost')
+          .map((name) => 'https://' + name + (p === 443 ? '' : ':' + p))
       // Never infer ownership from Host or any proxy header alone. A request
       // via the LAN name still needs a session even when sent from the host.
       const owner =
@@ -408,14 +445,33 @@ export async function createStudio({
             fail(409, 'The controller changed. Refresh and try again.')
           return data
         }
+        if (path === '/api/network') {
+          if (!owner && device?.role !== 'admin')
+            fail(403, 'Only administrators can view network settings.')
+          if (!secure || dev || req.url !== path) fail(403, 'Use HTTPS to view network settings.')
+          const { https, http, managed } = activePorts
+          if (post) {
+            if (managed || !owner) fail(403, 'Change ports on the server.')
+            await settings.save(await input(1024), check)
+          } else if (!get) fail(405, 'Use GET or POST.')
+          return json({
+            urls: urlsFor(https),
+            aliases: alias?.listening ? urlsFor(activePorts.alias) : [],
+            https,
+            http,
+            redirect: !!redirect?.listening,
+            managed,
+            editable: owner && !managed,
+            pending: settings.pending(),
+          })
+        }
         if (path === '/api/admin-password') {
           if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage sign-in.')
           if (!secure || dev || req.url !== path) fail(403, 'Use HTTPS to manage admin sign-in.')
           if (get) {
-            const name = hosts.find((h) => h !== 'localhost' && h !== '127.0.0.1') ?? hosts[0]
             return json({
               configured: trust.configured(),
-              url: owner ? name && 'https://' + authority(name) : origin,
+              url: urlsFor(activePorts.https)[0],
             })
           }
           if (post) {
@@ -441,7 +497,7 @@ export async function createStudio({
         if (path === '/api/automation') {
           if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage automation.')
           const urls =
-            secure && !dev ? hosts.map((name) => 'https://' + authority(name) + '/api/control') : []
+            secure && !dev ? urlsFor(activePorts.https).map((url) => url + '/api/control') : []
           if (get) return json({ ...automation.summary(), urls })
           if (!urls.length) fail(403, 'Enable HTTPS before managing automation.')
           if (post) {
@@ -469,7 +525,7 @@ export async function createStudio({
           ['/api/devices', '/api/invite', '/api/cancel', '/api/revoke', '/api/issuer'].includes(path)
         ) {
           if (!owner && device?.role !== 'admin') fail(403, 'Only administrators can manage devices.')
-          const urls = hosts.map((name) => 'https://' + authority(name))
+          const urls = urlsFor(activePorts.https)
           if (get && path === '/api/devices')
             return json({ ...trust.list(), urls, issuer: tls?.issuer?.fingerprint256 })
           if (get && path === '/api/issuer' && tls?.issuer) {
@@ -620,20 +676,18 @@ export async function createStudio({
 
 if (import.meta.main) {
   const dev = process.argv.includes('--dev')
-  const port = Number(process.env.PORT || (dev ? 4173 : 4174))
+  const dataDir = process.env.STUDIO_DATA_DIR || studioDirectory()
   const tls = dev ? undefined : loadTransport()
+  const ports = dev ? undefined : configuredPorts(dataDir)
+  const port = ports?.https ?? Number(process.env.PORT || 4173)
   const server = await createStudio({
     dev,
     tls,
     controller: process.env.WLED_URL,
-    dataDir: process.env.STUDIO_DATA_DIR,
+    dataDir,
+    ports,
   })
   server.listen(port, dev ? '127.0.0.1' : '0.0.0.0', () => {
     console.log('PixLlama at ' + (dev ? 'http' : 'https') + '://localhost:' + server.address().port)
-    if (!dev && !process.env.PORT) {
-      const redirect = oldBookmark(server.address().port)
-      redirect.on('error', (e) => console.warn('Old bookmark redirect unavailable', e.code))
-      redirect.listen(4173, '127.0.0.1')
-    }
   })
 }

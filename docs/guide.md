@@ -77,7 +77,7 @@ PixLlama uses WLED’s Solid, Solid Pattern, or Solid Pattern Tri when the desig
 
 PixLlama has one optional local admin password. There is no default password. Use a trusted HTTPS connection on your local network. For certificate setup on iPhone, see [Trusted devices](#trusted-devices).
 
-1. On the server, open [PixLlama over HTTPS](https://localhost:4174), or use a browser already paired as an administrator. Choose **Admin sign-in** at the end of setup or in **Settings**.
+1. On the server, open [PixLlama over HTTPS](https://localhost:8443), or use a browser already paired as an administrator. Older installs may still use port 4174. Check [Network settings](../README.md#network-settings) for the active address. Choose **Admin sign-in** at the end of setup or in **Settings**.
 2. Set a unique password of 15 to 128 characters. Save it in your password manager. Keep your existing administrator pairing as a backup.
 3. Open the **Studio address** shown after saving on your other browser or phone. Bookmark that address. Enter the password and select **Sign in**. If the browser already has Family or Guest access, use a separate browser profile or **Unpair** it first.
 4. Sign-in lasts up to 12 hours by default. Choose **Remember this browser for 30 days** only on a personal device. Give it a recognizable name. You can close the original browser. Private browsing, clearing cookies or changing the hostname can require another sign-in.
@@ -91,7 +91,7 @@ Only the server owner can reset it. From a shell on the machine or container run
 ```sh
 curl -4fsS --cacert /path/to/issuer.pem \
   -H 'X-PixLlama: studio' -H 'Content-Type: application/json' \
-  -d '{"action":"reset"}' https://localhost:4174/api/admin-password
+  -d '{"action":"reset"}' https://localhost:8443/api/admin-password
 ```
 
 Use an existing paired administrator browser or the local owner page to set a new password. On a headless server without a paired administrator, the owner can create a one-time administrator link by using the same command with `-d '{"role":"admin"}'` and the path `/api/invite`. Open one of the returned URLs in a trusted browser within five minutes. Keep that link private.
