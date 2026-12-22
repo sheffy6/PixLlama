@@ -176,12 +176,12 @@ export const effects = [
     37,
     'Chase 2',
     'Motion',
-    'Three alternating color bands chase along the lights.',
+    'Bands of two alternating colors move along the lights.',
     0,
     'Width',
     42,
     52,
-    ['#f13835', '#20bf72', '#ffd69b'],
+    ['#f13835', '#20bf72'],
   ],
   [
     11,
@@ -246,6 +246,14 @@ export const effects = [
   ix,
   colors,
 }))
+
+// Chase 2 uses WLED's byte-valued Speed and Width controls. Each step moves
+// the bands forward one LED. The third color in older scenes is unused.
+export function chase2ColorIndex(led, seconds, speed, intensity) {
+  const width = 1 + Math.floor(intensity / 16)
+  const step = Math.floor((seconds * 1000) / (305 - speed))
+  return Math.floor((led - step) / width) & 1
+}
 
 // Representative colors from the controller's built-in palette previews.
 export const palettes = [

@@ -4,6 +4,14 @@ import WebSocket from 'ws'
 // The only device message sent by this module is the Peek subscription.
 export function createPeek({ controller, read, describe, observe }) {
   let current
+  let lastCheckFailed = false
+
+  // A WebSocket-capable controller can still send a matrix or a partial strip.
+  // Settings observes the existing subscription and never takes over WLED Peek.
+  function status(count) {
+    if (!current) return lastCheckFailed ? 'unavailable' : 'idle'
+    return current.ledCount === count ? 'live' : 'connecting'
+  }
 
   // Peek's RGB frames arrive before WLED broadcasts its state update.
   // Use the device's HTTP confirmations as well, without letting a slow
@@ -27,6 +35,7 @@ export function createPeek({ controller, read, describe, observe }) {
 
   function stop(session, error, retry = true) {
     if (session !== current) return
+    if (error) lastCheckFailed = true
     current = null
     clearTimeout(session.timeout)
     session.socket?.close()
@@ -90,6 +99,8 @@ export function createPeek({ controller, read, describe, observe }) {
               'WLED isn’t sending one color per LED. Check your strip length and Peek settings.',
               false,
             )
+          session.ledCount = count
+          lastCheckFailed = false
           // No raw device data (MAC, Wi-Fi, etc.) is forwarded. The controller
           // has already applied segment ordering and mixed any white channel.
           const line =
@@ -132,6 +143,7 @@ export function createPeek({ controller, read, describe, observe }) {
     if (session.clients.size === 1) void connect(session)
   }
   return {
+    status,
     subscribe,
     beginRequest,
     close() {

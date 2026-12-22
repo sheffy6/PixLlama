@@ -60,7 +60,7 @@ npm run build
 npm start
 ```
 
-On the host, open [https://localhost:4174](https://localhost:4174), select **Trusted devices**, and create a single-use pairing code. Scan it on a phone on the same Wi-Fi network. **Family** gets full access to effects, patterns, playlists, Now playing, your photo, and saved scenes. **Guest** gets a temporary remote. See the [pairing guide](docs/guide.md#trusted-devices) for certificate setup and revocation.
+On the host, open [https://localhost:4174](https://localhost:4174), select **Trusted devices**, and create a single-use pairing code. Scan it on a phone on the same Wi-Fi network. **Family** can control the lights, use Now playing, and edit the photo, layout, scenes, and playlists. Only owners and administrators can manage controllers, trusted devices, and automation. **Guest** gets a temporary remote. See the [pairing guide](docs/guide.md#trusted-devices) for certificate setup and revocation.
 
 Keep PixLlama and WLED on a trusted local network. Anyone with local browser access on the host can manage PixLlama via `localhost`. Pairing protects PixLlama access only—direct access to WLED and HTTP traffic between the server and controller remain separate.
 

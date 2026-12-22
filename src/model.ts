@@ -61,6 +61,7 @@ export type Playlist = {
 export type DeviceInfo = {
   name: string
   peek: boolean
+  feedStatus?: 'idle' | 'connecting' | 'live' | 'unavailable'
   rgbw: boolean
   effects: number
   ready: boolean

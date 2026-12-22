@@ -88,6 +88,18 @@ test('WLED import is read-only, handles deciseconds, skips unsupported commands 
   assert.deepEqual((await f.api('studio', { action: 'deletePlaylist', revision: 2, id })).playlists, [])
   assert.equal(f.writes.length, 0)
 })
+test('the 32-step import limit counts inspected steps, including unsupported ones', () => {
+  const [copy] = importShows({
+    1: { n: 'Supported', seg: [{ fx: 0 }] },
+    2: { n: 'Unsupported', seg: [{ fx: 999 }] },
+    3: { n: 'Outside limit', seg: [{ fx: 0 }] },
+    42: { playlist: { ps: [2, ...Array(31).fill(1), 3] } },
+  })
+  assert.equal(copy.list.cues.length, 31)
+  assert.ok(copy.list.cues.every((cue) => cue.name === 'Supported'))
+  assert.deepEqual(copy.skipped, ['Unsupported'])
+  assert.ok(copy.notes.includes('Only the first 32 steps were checked for supported scenes.'))
+})
 test('server advances native and pixel cues, preserves WLED override and finishes without an open tab', async (t) => {
   const f = await setup(t, { playlist: true })
   const { id } = (await f.save(list)).playlists[0]

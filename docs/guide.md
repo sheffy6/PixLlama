@@ -47,6 +47,8 @@ When WLED runs a saved playlist, PixLlama shows its name and current preset. **P
 
 ## Now playing
 
+Settings shows **Now playing idle** when there’s no active feed. **Now playing connected** means PixLlama is receiving one color per LED. If the controller doesn’t support the feed or the last check failed, Settings shows **Now playing unavailable**. Open **Now playing** to see the reason and retry.
+
 Choose **Now playing** over the photo to watch the controller’s live LED output. The house follows your saved path in wiring order, and the strip below shows the received RGB colors from LED 1 through the last LED. The house preview uses controller brightness and a simulated glow, so apparent brightness and positions are approximate. No effect from the PixLlama catalog is required.
 
 If your photo includes planned runs, open **All runs** beside **Now playing** and choose the installed run. This maps the full strip onto that one path in the photo (runs are numbered in wiring order). Your browser remembers this choice without changing the saved layout, your design, or the controller.
@@ -83,12 +85,12 @@ For phone pairing, the owner opens [PixLlama over HTTPS](https://localhost:4174)
 4. On the same Wi-Fi, scan the QR code, open the link in your browser, enter a recognizable device name, and tap **Pair device**. Bookmark the HTTPS page after pairing. The server’s local network name is preferred; try the IP address option if `.local` names don’t resolve. Each host and browser needs its own pairing.
 5. To revoke access, choose **Remove** next to that device. Revocation blocks new requests and closes its open **Now playing** streams (a command already sent to the controller can still finish). A paired browser can also choose **Unpair** in Settings or on the guest remote. Revoking a browser doesn’t remove a manually installed trust profile.
 
-| Role          | Access                                                                                      | Duration       |
-| ------------- | ------------------------------------------------------------------------------------------- | -------------- |
-| Owner         | All PixLlama functions and device management on the server                                  | Local access   |
-| Administrator | Full PixLlama access, plus family and guest device management                               | Up to 365 days |
-| Family        | Full PixLlama access, including photo, layout, scenes, playlists, controls, and Now playing | Up to 180 days |
-| Guest         | Power, brightness, and playing existing saved scenes, without the photo or editor           | Up to 12 hours |
+| Role          | Access                                                                                                                               | Duration       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
+| Owner         | All PixLlama functions and device management on the server                                                                           | Local access   |
+| Administrator | Family permissions plus controller settings, automation, and family and guest device management                                      | Up to 365 days |
+| Family        | Control lights, use Now playing, and edit the photo, layout, scenes, and playlists. No controller, device, or automation management. | Up to 180 days |
+| Guest         | Power, brightness, and playing existing saved scenes, without the photo or editor                                                    | Up to 12 hours |
 
 Pairing is per browser. Clearing cookies, changing hostnames, or using private browsing can require a fresh pairing. Saved photos, scenes, playlists, and paths stay on the server. Browser-local favorites and the selected run in Now playing are stored per browser and address.
 

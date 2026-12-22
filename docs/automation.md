@@ -42,7 +42,9 @@ Send POST bodies as `application/json`. Every successful request includes playba
 }
 ```
 
-The scene index starts at zero. A repeat count of zero loops indefinitely. Retrying Start for an automated playlist preserves its position and run ID. Automation cannot take over or stop a manually started PixLlama playlist. A different playlist requires an explicit Stop first. A stale run ID or an ambiguous name returns HTTP 409. Missing playlists return 404. Inspect the error message before retrying.
+The scene index starts at zero. A repeat count of zero loops indefinitely. Retrying Start for the same active automated playlist preserves its position and run ID. Automation cannot take over or stop a manually started PixLlama playlist. A different playlist requires an explicit Stop first. An ambiguous name returns HTTP 409. Missing playlists return 404. Inspect the error message before retrying.
+
+If another run is active, a Stop with a mismatched `runId` returns HTTP 409 and leaves that run alone. If playback is already idle, Stop returns HTTP 200 with `playing: null` and `offConfirmed: false`, even for a previously valid run ID. It sends no command to WLED. Always check `offConfirmed` before reporting that the lights are off.
 
 Stop cancels upcoming scenes and asks WLED to turn off after checking the last confirmed output. If PixLlama detects another app’s changes, it stops advancing and reports the conflict. WLED does not offer an atomic check and power change. Another app can still write between those operations. A controller failure can leave the lights on. Check **Now playing** or WLED if power-off was not confirmed.
 

@@ -144,7 +144,7 @@ export function importShows(raw, bank = new Map(), count) {
       notes = new Set()
     if (p.r || p.repeat < 0) notes.add('Shuffle is off in this copy.')
     if (p.end) notes.add('The last scene stays on instead of loading an end preset.')
-    if (p.ps.length > 32) notes.add('Only the first 32 scenes were imported.')
+    if (p.ps.length > 32) notes.add('Only the first 32 steps were checked for supported scenes.')
     for (const [i, id] of p.ps.slice(0, 32).entries()) {
       const look = savedId(id) && presetLook(raw[id], notes, bank, count)
       if (!look) {

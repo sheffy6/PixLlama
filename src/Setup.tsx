@@ -46,7 +46,15 @@ export function useFirstRun(enabled: boolean) {
   return { first, finish: () => setFirst(false) }
 }
 
+const feedLabels = {
+  idle: 'Now playing idle',
+  connecting: 'Checking LED feed…',
+  live: 'Now playing connected',
+  unavailable: 'Now playing unavailable',
+}
+
 function Specs({ info }: { info: DeviceInfo }) {
+  const feed = info.peek ? (info.feedStatus ?? 'idle') : 'unavailable'
   return (
     <>
       <div className="setup-specs">
@@ -63,9 +71,8 @@ function Specs({ info }: { info: DeviceInfo }) {
           <strong>{info.segments}</strong>
         </div>
       </div>
-      <p className="spec-line">
-        {info.rgbw ? 'RGBW' : 'RGB'} · {info.effects} effects ·{' '}
-        {info.peek ? 'Now playing available' : 'Now playing unavailable'}
+      <p className={feed === 'unavailable' ? 'setup-warning' : 'spec-line'}>
+        {info.rgbw ? 'RGBW' : 'RGB'} · {info.effects} effects · {feedLabels[feed]}
       </p>
       {info.frozen && (
         <p className="setup-warning">

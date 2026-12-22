@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { data, fixture } from './fixture.mjs'
-import { effects, validLook, nativeState } from '../src/catalog.mjs'
+import { chase2ColorIndex, effects, validLook, nativeState } from '../src/catalog.mjs'
 const look = { fx: 80, pal: 52, sx: 45, ix: 72, bri: 80, colors: ['#1234ff', '#000000', '#000000'] }
 test('every curated effect maps to a supported segment with the correct ID', () => {
   const device = data()
@@ -16,6 +16,21 @@ test('every curated effect maps to a supported segment with the correct ID', () 
     assert.equal(result.seg[0].start, undefined)
     assert.equal(result.seg[0].stop, undefined)
   }
+})
+test('Chase 2 moves two alternating bands one LED per WLED step, including older scenes', () => {
+  const chase = effects.find((effect) => effect.id === 37)
+  assert.equal(chase.colors.length, 2)
+  const saved = { ...look, fx: 37, pal: 0, colors: [...chase.colors, '#ffd69b'] }
+  assert.ok(validLook(saved))
+  const row = (seconds, speed, intensity, length = 8) =>
+    Array.from({ length }, (_, i) => chase2ColorIndex(i, seconds, speed, intensity)).join('')
+  assert.equal(row(0, 0, 0), '01010101')
+  assert.equal(row(0.304, 0, 15), '01010101')
+  assert.equal(row(0.305, 0, 15), '10101010')
+  assert.equal(row(0, 255, 16), '00110011')
+  assert.equal(row(0.05, 255, 16), '10011001')
+  assert.equal(row(0.2, 255, 16), '00110011')
+  assert.equal(row(0, 255, 255, 32), '0'.repeat(16) + '1'.repeat(16))
 })
 test('reject invalid settings and mismatched segment layouts', () => {
   for (const patch of [

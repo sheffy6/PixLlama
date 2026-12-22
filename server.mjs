@@ -246,6 +246,7 @@ export async function createStudio({
       else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
       return {
         ...details(d),
+        feedStatus: peek.status(count),
         frozen: !!first?.frz && !output.owns(d),
         targetId,
         count,

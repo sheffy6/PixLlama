@@ -296,7 +296,7 @@ export function TrustedDevices({ close, session }: { close: () => void; session:
               </div>
               <p className="access-copy">
                 {role === 'family'
-                  ? 'Full PixLlama access for 180 days, including your photo, layout, scenes, and playlists.'
+                  ? 'Family can control the lights and edit your photo, layout, scenes, and playlists for 180 days. They can’t manage controllers, trusted devices, or automation.'
                   : 'A 12-hour remote for power, brightness and saved scenes. Your photo stays private.'}
               </p>
               {list.issuer && (

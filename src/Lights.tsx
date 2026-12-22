@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { paletteOf, type Design, type Point, type Layout } from './model'
 import type { PixelFeed } from './useNowPlaying'
+import { chase2ColorIndex } from './catalog.mjs'
 
 import { pixels } from './pattern.mjs'
 
@@ -75,11 +76,8 @@ function sampler(look: Design, n: number) {
         const pos = wave(t * 0.28) * 0.5
         return [Math.abs(Math.min(x, 1 - x) - pos) < 0.005 + 0.1 * amount ? a : b, 1]
       }
-      case 37: {
-        const width = 1 + Math.floor(amount * 18)
-        const band = Math.floor((i + t * 20) / width) % 3
-        return [band === 0 ? a : band === 1 ? b : c, 1]
-      }
+      case 37:
+        return [chase2ColorIndex(i, seconds, sx, ix) === 0 ? a : b, 1]
       case 65:
         return [gradient(palette, x * (1 + amount * 5) - t * 0.12), 1]
       case 97: {
