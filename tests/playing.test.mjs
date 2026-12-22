@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { fixture } from './fixture.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const headers = { 'X-Luma': 'studio' }
+const headers = { 'X-PixLlama': 'studio' }
 async function watch(f) {
   const res = await fetch(f.url + '/api/playing', { headers, signal: AbortSignal.timeout(6000) })
   assert.equal(res.status, 200)

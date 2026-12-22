@@ -39,7 +39,7 @@ test('reject invalid settings and mismatched segment layouts', () => {
 test('studio isolation, cross-device persistence, API checks and controlled apply', async (t) => {
   const f = await fixture()
   t.after(() => f.close())
-  const headers = { 'X-Luma': 'studio', 'Content-Type': 'application/json' }
+  const headers = { 'X-PixLlama': 'studio', 'Content-Type': 'application/json' }
   const call = (path, body, extra = {}) =>
     fetch(f.url + '/api/' + path, {
       headers: { ...headers, ...extra },
@@ -47,7 +47,11 @@ test('studio isolation, cross-device persistence, API checks and controlled appl
       body: JSON.stringify(body),
     })
   assert.equal((await fetch(f.url + '/api/studio')).status, 403)
-  assert.equal((await fetch(f.url + '/.luma/studio.json')).status, 404)
+  for (const directory of ['.pixllama', '.luma']) {
+    assert.equal((await fetch(f.url + '/' + directory + '/studio.json')).status, 404)
+  }
+  const oldClient = { headers: { 'X-Luma': 'studio' } }
+  assert.equal((await fetch(f.url + '/api/studio', oldClient)).status, 200)
   assert.equal((await call('studio', undefined, { Origin: 'https://example.org' })).status, 403)
   const controller = await (await call('controller')).json()
   assert.equal(controller.count, 300)
@@ -107,7 +111,7 @@ test('global power keeps the effect intact with no preflight or follow-up and ac
   const power = (on) =>
     fetch(f.url + '/api/power', {
       method: 'POST',
-      headers: { 'X-Luma': 'studio', 'Content-Type': 'application/json' },
+      headers: { 'X-PixLlama': 'studio', 'Content-Type': 'application/json' },
       body: JSON.stringify({ on, seg: [], bri: 0 }),
     })
   f.device.state.seg.push({ ...f.device.state.seg[0], id: 1 })

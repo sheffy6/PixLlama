@@ -22,7 +22,7 @@ function call(f, host, path, { data, cookie, headers } = {}) {
         method: data ? 'POST' : 'GET',
         timeout: 5000,
         headers: {
-          'X-Luma': 'studio',
+          'X-PixLlama': 'studio',
           'Content-Type': 'application/json',
           ...(cookie && { Cookie: cookie }),
           ...headers,

@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { lookup } from 'node:dns/promises'
 import https from 'node:https'
-import { loadTransport, privateIp, oldBookmark } from './transport.mjs'
+import { loadTransport, privateIp, oldBookmark, studioDirectory } from './transport.mjs'
 import { trustedDevices } from './trusted-devices.mjs'
 import { randomUUID } from 'node:crypto'
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
@@ -72,12 +72,7 @@ function validateLayout(layout) {
   )
 }
 
-export async function createStudio({
-  dataDir = resolve(root, '.luma'),
-  controller,
-  dev = false,
-  tls,
-} = {}) {
+export async function createStudio({ dataDir = studioDirectory(), controller, dev = false, tls } = {}) {
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   // A new installation stays in preview until the owner supplies a controller.
   if (controller === undefined) {
@@ -196,7 +191,9 @@ export async function createStudio({
       ).createServer({
         server: {
           middlewareMode: true,
-          fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.luma/**'] },
+          fs: {
+            deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.pixllama/**', '**/.luma/**'],
+          },
         },
       })
     : null
@@ -229,7 +226,9 @@ export async function createStudio({
       if (!owner && !remote) fail(403, 'Open the studio locally or scan a pairing code.')
       const path = new URL(req.url, origin).pathname
       if (path.startsWith('/api/')) {
-        if ((req.headers.origin && req.headers.origin !== origin) || req.headers['x-luma'] !== 'studio')
+        // Accept the previous header for open tabs and existing local admin tools.
+        const client = req.headers['x-pixllama'] ?? req.headers['x-luma']
+        if ((req.headers.origin && req.headers.origin !== origin) || client !== 'studio')
           fail(403, 'Open the studio directly.')
         const get = req.method === 'GET',
           post = req.method === 'POST'

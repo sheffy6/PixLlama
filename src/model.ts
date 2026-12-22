@@ -94,7 +94,7 @@ export const sample: Layout = {
   ].map((path) => path.map(([x, y]) => [x / 1774, y / 887] as Point)),
 }
 export function studioHeaders() {
-  return { 'X-Luma': 'studio' }
+  return { 'X-PixLlama': 'studio' }
 }
 export function unpaired() {
   window.dispatchEvent(new Event('studio-unpaired'))

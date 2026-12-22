@@ -58,6 +58,18 @@ type Dialog =
   'photo' | 'editor' | 'palette' | 'controller' | 'phone' | 'save' | 'delete' | 'expand' | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
 const previews = new Map(effects.map((e) => [e.id, defaults(e.id, 100)]))
+// Carry favorites and the selected run forward on the same browser origin.
+function preference(key: string) {
+  const current = 'pixllama-' + key
+  const legacy = 'luma-' + key
+  const value = localStorage.getItem(current) ?? localStorage.getItem(legacy)
+  if (value !== null && localStorage.getItem(legacy) !== null) {
+    localStorage.setItem(current, value)
+    localStorage.removeItem(legacy)
+  }
+  return value
+}
+
 function App({ session }: { session: Session }) {
   const canManage = session.role === 'owner' || session.role === 'admin'
   const [look, setPreview] = useState<Look>(() => defaults(80))
@@ -74,9 +86,7 @@ function App({ session }: { session: Session }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
-  const [favorite, setFavorite] = useState<number[]>(() =>
-    JSON.parse(localStorage.getItem('luma-hearts') || '[]'),
-  )
+  const [favorite, setFavorite] = useState<number[]>(() => JSON.parse(preference('hearts') || '[]'))
   const [paused, setPaused] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState('')
@@ -146,7 +156,7 @@ function App({ session }: { session: Session }) {
   const layout = studio.layout || sample
   // A photo can include planned runs. Match a selected run by its points
   // so a new or reordered layout never maps output to an unrelated path.
-  const [selectedRun, setSelectedRun] = useState(() => localStorage.getItem('luma-playing-run'))
+  const [selectedRun, setSelectedRun] = useState(() => preference('playing-run'))
   const run = useMemo(
     () => (selectedRun ? layout.paths.findIndex((path) => JSON.stringify(path) === selectedRun) : -1),
     [layout, selectedRun],
@@ -157,8 +167,8 @@ function App({ session }: { session: Session }) {
   )
   function mapOutput(index: number) {
     const path = index < 0 ? null : JSON.stringify(layout.paths[index])
-    if (path) localStorage.setItem('luma-playing-run', path)
-    else localStorage.removeItem('luma-playing-run')
+    if (path) localStorage.setItem('pixllama-playing-run', path)
+    else localStorage.removeItem('pixllama-playing-run')
     setSelectedRun(path)
   }
   const scenes = tab === 'My scenes'
@@ -258,7 +268,7 @@ function App({ session }: { session: Session }) {
   }
   function heart(id: number) {
     const next = favorite.includes(id) ? favorite.filter((i) => i !== id) : [...favorite, id]
-    localStorage.setItem('luma-hearts', JSON.stringify(next))
+    localStorage.setItem('pixllama-hearts', JSON.stringify(next))
     setFavorite(next)
   }
   const pause = !watching && !patternActive && (

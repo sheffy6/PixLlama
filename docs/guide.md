@@ -43,7 +43,7 @@ Drag a group to reorder it. On iPhone, drag the dotted grip or color square and 
 
 Enter the LED spacing under **Edit layout** to enable inches and feet. Lengths round to the nearest whole LED. Downlights repeats one warm white LED followed by five dark LEDs. Change the dark group to adjust the distance between lights. The pattern can have up to 32 groups and must fit at least once. Repeats continue across the traced runs in wiring order, ending with a partial repeat if needed.
 
-PixLlama uses WLED's Solid, Solid Pattern or Solid Pattern Tri when the design fits. Other patterns use [individual LED control](https://kno.wled.ge/interfaces/json-api/#per-segment-individual-led-control) in batches. WLED holds those colors on a frozen segment. Applying a native effect in PixLlama releases that hold. PixLlama remembers the last custom pattern in `.luma/pixel-state.json` to restore it when you cycle power from PixLlama. After a controller restart or changes through another app, you may need to reapply a saved scene.
+PixLlama uses WLED's Solid, Solid Pattern or Solid Pattern Tri when the design fits. Other patterns use [individual LED control](https://kno.wled.ge/interfaces/json-api/#per-segment-individual-led-control) in batches. WLED holds those colors on a frozen segment. Applying a native effect in PixLlama releases that hold. PixLlama remembers the last custom pattern in `.pixllama/pixel-state.json` to restore it when you cycle power from PixLlama. After a controller restart or changes through another app, you may need to reapply a saved scene.
 
 ## Trusted devices
 
@@ -68,6 +68,6 @@ Pairing is per browser. Clearing cookies, changing host names or using private b
 
 ### Connection boundaries
 
-- Phones use HTTPS for the app, API, commands and LED stream. A single-use code travels in the QR link fragment, is removed from the address bar and is redeemed by POST. Each session uses a random, host-only [Secure, HttpOnly, SameSite=Strict cookie](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). Only its digest and device details persist in `.luma/devices.json`. Invitations live in memory and expire on restart.
+- Phones use HTTPS for the app, API, commands and LED stream. A single-use code travels in the QR link fragment, is removed from the address bar and is redeemed by POST. Each session uses a random, host-only [Secure, HttpOnly, SameSite=Strict cookie](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). Only its digest and device details persist in `.pixllama/devices.json`. Invitations live in memory and expire on restart.
 - If you configure an HTTP address, the server communicates with WLED over **HTTP and WebSocket** on your network. The studio has no control over direct access to WLED. Keep the board isolated from untrusted clients. Never port-forward either service. See [WLED’s remote access guidance](https://kno.wled.ge/advanced/access-over-internet/).
 - The computer running PixLlama must stay awake. The listener accepts owner access on localhost and HTTPS pairing on configured local network names from private IPv4 clients. A guest Wi-Fi network may isolate devices. Do not proxy untrusted requests onto the owner origin.

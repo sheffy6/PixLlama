@@ -24,8 +24,22 @@ async function exercise(engine, options, phone) {
     const modal = page.locator('dialog')
     const checkWidth = async () =>
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('initialized')) return
+      sessionStorage.setItem('initialized', 'yes')
+      localStorage.setItem('luma-hearts', '[80]')
+      localStorage.setItem('luma-playing-run', '[[0,0],[1,1]]')
+    })
     await page.goto(f.url)
     await page.locator('.status.online').waitFor()
+    assert.deepEqual(
+      await page.evaluate(() =>
+        ['pixllama-hearts', 'pixllama-playing-run', 'luma-hearts', 'luma-playing-run'].map((key) =>
+          localStorage.getItem(key),
+        ),
+      ),
+      ['[80]', '[[0,0],[1,1]]', null, null],
+    )
     assert.equal(await page.title(), 'PixLlama · Lighting Studio for WLED')
     assert.equal(await page.locator('header .brand').textContent(), 'PixLlama')
     assert.equal(await page.locator('header .brand img').evaluate((img) => img.naturalWidth > 0), true)
@@ -55,6 +69,8 @@ async function exercise(engine, options, phone) {
       await modal.getByText('This computer', { exact: true }).waitFor()
       await button('Close')
     }
+    assert.equal(await find('Favorite Twinklefox').getAttribute('aria-pressed'), 'true')
+    await button('Favorite Twinklefox')
     await button('Favorite Aurora')
     await button('Favorites')
     assert.equal(await page.locator('.tile').count(), 1)

@@ -1,5 +1,5 @@
 import { X509Certificate } from 'node:crypto'
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { hostname, networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -7,7 +7,14 @@ import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 
 export const privateIp = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
-const directory = fileURLToPath(new URL('./.luma/tls/', import.meta.url))
+// Use the same private directory for TLS setup and the server. Upgrades
+// keep the original directory until the owner moves it to the new name.
+export function studioDirectory(root = fileURLToPath(new URL('.', import.meta.url))) {
+  const current = resolve(root, '.pixllama')
+  const legacy = resolve(root, '.luma')
+  return existsSync(current) || !existsSync(legacy) ? current : legacy
+}
+const directory = resolve(studioDirectory(), 'tls')
 function localNames() {
   const name = hostname().toLowerCase()
   const ips = Object.values(networkInterfaces())

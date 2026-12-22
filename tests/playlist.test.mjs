@@ -16,7 +16,7 @@ async function setup(t, options) {
   t.after(() => f.close())
   f.request = (path, body) =>
     fetch(f.url + '/api/' + path, {
-      headers: { 'Content-Type': 'application/json', 'X-Luma': 'studio' },
+      headers: { 'Content-Type': 'application/json', 'X-PixLlama': 'studio' },
       method: body ? 'POST' : 'GET',
       body: JSON.stringify(body),
     })

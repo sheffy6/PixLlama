@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { createStudio } from '../server.mjs'
 import { fixture } from './fixture.mjs'
+import { studioDirectory } from '../transport.mjs'
+
+test('new installs use the PixLlama directory and existing installs keep their data and TLS path', async (t) => {
+  const root = await mkdtemp(resolve(tmpdir(), 'pixllama-paths-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const current = resolve(root, '.pixllama')
+  const legacy = resolve(root, '.luma')
+  assert.equal(studioDirectory(root), current)
+  await mkdir(legacy)
+  assert.equal(studioDirectory(root), legacy)
+  await mkdir(current)
+  assert.equal(studioDirectory(root), current)
+})
 
 async function start(t, dataDir, controller) {
   const studio = await createStudio({ dataDir, controller })
@@ -14,7 +27,7 @@ async function start(t, dataDir, controller) {
   await once(studio, 'listening')
   return (endpoint) =>
     fetch('http://127.0.0.1:' + studio.address().port + '/api/' + endpoint, {
-      headers: { 'X-Luma': 'studio' },
+      headers: { 'X-PixLlama': 'studio' },
     })
 }
 

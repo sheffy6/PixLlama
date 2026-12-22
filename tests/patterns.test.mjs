@@ -11,7 +11,7 @@ const custom = { blocks: [red, gap, green, yellow], bri: 53 }
 function request(f, path, body) {
   return fetch(f.url + '/api/' + path, {
     method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'X-Luma': 'studio' },
+    headers: { 'Content-Type': 'application/json', 'X-PixLlama': 'studio' },
     body: JSON.stringify(body),
   })
 }

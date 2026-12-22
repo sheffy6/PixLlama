@@ -8,7 +8,7 @@ Preview [WLED](https://kno.wled.ge/) effects on a photo of your house. Trace the
 
 ## Try it without hardware
 
-Install Node.js 20 or newer and npm. From a terminal, run
+Install [Node.js 26 LTS](https://nodejs.org/en/download) and npm. If you use nvm, run `nvm install` in the cloned folder before installing dependencies. The included `.nvmrc` selects Node 26.
 
 ```sh
 git clone https://github.com/sheffy6/PixLlama.git
@@ -25,7 +25,7 @@ Open [PixLlama on this computer](http://127.0.0.1:4173). A fresh install starts 
 
 ## Connect WLED
 
-Stop the server. Enter your controller’s base URL in the private file `.luma/controller-url` or set `WLED_URL` when starting PixLlama. Replace the example address with your own.
+Stop the server. Enter your controller’s base URL in the private file `.pixllama/controller-url` or set `WLED_URL` when starting PixLlama. Replace the example address with your own.
 
 ```sh
 WLED_URL=http://your-controller.local npm run dev
@@ -45,7 +45,7 @@ The environment variable takes precedence. An empty `WLED_URL` forces preview on
 
 Development mode listens only on this computer. For a phone, run a production build on a computer that stays awake. Configure a certificate trusted by your devices that covers both `localhost` and your local network name.
 
-- With an existing trusted [mkcert](https://github.com/FiloSottile/mkcert) authority, run `npm run setup:https`. This writes local TLS files under `.luma/tls/` and leaves system trust settings alone.
+- With an existing trusted [mkcert](https://github.com/FiloSottile/mkcert) authority, run `npm run setup:https`. This writes local TLS files under `.pixllama/tls/` and leaves system trust settings alone.
 - With your own certificate, set `TLS_CERT` and `TLS_KEY` to the PEM certificate chain and private key paths. Set `STUDIO_HOST` to the matching network name without a scheme or port. An optional `TLS_ISSUER` can point to the public issuer certificate.
 
 ```sh
@@ -59,7 +59,7 @@ Keep both services on a trusted network. Anyone with browser access on the serve
 
 ## Storage and privacy
 
-PixLlama stores your photo, layout and scenes in `.luma/studio.json`. Device records, controller settings and remembered patterns also stay in the data directory. Set `STUDIO_DATA_DIR` to move this data. The HTTPS setup command always uses `.luma/tls/`. Keep these directories private and use only one server per data directory.
+PixLlama stores your photo, layout and scenes in `.pixllama/studio.json`. Device records, controller settings and remembered patterns also stay in the data directory. Set `STUDIO_DATA_DIR` to move this data. New installations use `.pixllama/tls/` for HTTPS. Existing installations keep their original private folder for data and certificates. To rename it, stop the server and move the entire folder to `.pixllama/` before restarting. Keep any explicit directory and certificate settings in sync. Keep these directories private and use only one server per data directory.
 
 The repository includes a generated sample image and screenshots taken with a simulated controller. When contributing, keep personal photos, local settings, credentials, backups and real controller exports out of commits. Review screenshots for identifying details.
 
@@ -70,6 +70,8 @@ npm test
 npx playwright install chromium webkit
 npm run test:browser
 ```
+
+GitHub Actions runs these checks on pull requests and pushes to `main`. Dependabot checks npm packages and workflow actions weekly.
 
 Tests use temporary data and a simulated WLED server. The TLS fixture requires OpenSSL with `req -addext` support. The browser suite builds the app and tests desktop Chromium and touch WebKit.
 
