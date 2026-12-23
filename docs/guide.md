@@ -25,9 +25,21 @@ Open **Effects → Manage effects**. On a phone, the button sits below the house
 2. Turn individual rows on or off. **Show all** enables every compatible entry on that tab, including entries outside the search results. **Reset** restores that tab’s recommended selection.
 3. Select **Save changes** to update both tabs across paired devices. **Cancel** discards your edits. The editor, playlist builder and Home picks use the new selection. Hiding something keeps the current design, saved scenes, playlist steps and browser favorites intact. Showing a favorite again brings it back to Home.
 
-**House preview** effects simulate the lights on your photo. A **Live only** effect or palette needs the controller to render it. You can still edit and save the design without turning on the lights. Use **Apply to lights** and open **Now playing** to see the actual output. Some WLED controls use numeric values from 0 to 255 or 0 to 31.
-
 Use **2D** to find matrix effects. **Strip + 2D** effects work on a roofline. Matrix-only entries are listed for reference and cannot be enabled on a strip. **Audio** effects need audio input or sound simulation in WLED.
+
+### Effect previews
+
+Choose an effect in **Preview** to try it on the house photo. Move the sliders, change its palette, or try it in a playlist. These changes stay on screen until you apply them or turn on **Live edit**. Open **Now playing** for actual LED output.
+
+- **WLED preview** runs the WLED 16.0.1 effect in your browser. It supports up to 1,024 LEDs on a single strip. PixLlama checks both the slot and the name before using a WLED algorithm. Audio effects use simulated sound. Some WLED controls use values from 0 to 255 or 0 to 31.
+- **Basic preview** uses the lightweight animation for a recommended effect when the engine or the required palette is unavailable.
+- **Live only** means the editor can save the design but cannot simulate it. Image, Copy Segment and Slow Transition need features outside the virtual strip.
+
+**Settings → WLED previews** is on by default. Switch it off to use basic previews in this browser. The control applies to the editor, scenes, thumbnails and playlist previews. The same panel links to the engine source and licenses.
+
+The browser uses a local copy of the engine. The server reads color stops for controller palettes and the LED gamma value when available. Refresh the Effect Library after changing these on your board. The preview falls back to gamma 2.2 if WLED does not expose the value. The photo, colors and preview frames stay local.
+
+Blink, strobe, chase flash and lightning effects start paused when selected. Other effects may also flash. Use the pause button or enable reduced motion on your device before browsing. The preview for a timed Sunrise opens at the midpoint in the editor. Playlist previews follow the timeline. Randomness, audio, screen brightness and animation phase can differ from your lights. Large timeline jumps use a short warm-up, so a stateful effect can look different after scrubbing.
 
 Use **Refresh from WLED** after changing firmware or custom palettes. The studio reads the connected controller’s effect details and color samples. A custom palette without a name appears by slot number. If the colors change, select the palette again and save a new copy of the design or reimport the playlist. When the controller is offline, you can keep editing the recommended collection.
 

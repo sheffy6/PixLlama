@@ -61,6 +61,9 @@ test('library discovery keeps the recommended catalog, skips reserved slots and 
   assert.equal(palettes.length, 15)
   const found = await f.api('library')
   assert.equal(found.targetId, f.targetId)
+  assert.equal(found.gamma, 2.8)
+  assert.ok(!JSON.stringify(found).includes('private-setting'))
+  assert.deepEqual(found.paletteStops[199], f.swatches[199])
   assert.deepEqual(found.missingEffects, [])
   assert.deepEqual(found.missingPalettes, [])
   assert.deepEqual(

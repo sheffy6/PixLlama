@@ -1,6 +1,5 @@
 import { validPattern, nativePattern } from './pattern.mjs'
-// Recommended WLED effects with local simulators. Additional effects are
-// discovered from the connected controller and labeled live only.
+// Recommended effects keep a lightweight preview for browsers without WebAssembly.
 export const effects = [
   [
     80,
@@ -483,6 +482,13 @@ export function validLook(d, allowCustom = false) {
   )
 }
 
+// The controller and preview must use identical units, including the two
+// one-based group lengths and WLED's raw byte controls for discovered effects.
+export function effectBytes(d) {
+  const value = (n) => (d.native ? n : d.fx === 83 ? n - 1 : Math.round((n * 255) / 100))
+  return { sx: value(d.sx), ix: value(d.ix) }
+}
+
 export function nativeState(d, device, ownPixels = false, allowCustom = false, metadata) {
   if (!validLook(d, allowCustom)) throw new Error('Invalid effect settings.')
   const seg = device.state.seg
@@ -532,8 +538,7 @@ export function nativeState(d, device, ownPixels = false, allowCustom = false, m
     sx = fx === 83 ? blocks[0].length - 1 : 0
     ix = fx === 84 ? (blocks[0].length - 1) * 32 : fx === 83 ? blocks[1].length - 1 : 0
   } else {
-    sx = d.native ? d.sx : fx === 83 ? d.sx - 1 : byte(d.sx)
-    ix = d.native ? d.ix : fx === 83 ? d.ix - 1 : byte(d.ix)
+    ;({ sx, ix } = effectBytes(d))
   }
   return {
     on: true,

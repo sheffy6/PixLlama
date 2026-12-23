@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>WLED preview engine · Source and licenses</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      background: #100f18;
+      color: #edeaf5;
+      font: 1rem/1.6 system-ui;
+    }
+    body {
+      max-width: 42rem;
+      margin: auto;
+      padding: clamp(1.2rem, 6vw, 4rem);
+    }
+    h1,
+    h2 {
+      line-height: 1.16;
+    }
+    h2 {
+      margin-top: 2rem;
+      font-size: 1.2rem;
+    }
+    a {
+      color: #c2adff;
+    }
+    li {
+      margin: 0.5rem 0;
+    }
+  </style>
+  <h1>WLED preview engine</h1>
+  <p>
+    This optional preview runs in your browser. It uses
+    <a href="https://github.com/wled/WLED/tree/29b389df1c1aaec6ff53aea742d17063b985906c">WLED 16.0.1</a>
+    © 2016–present Christian Schwinne and individual WLED contributors, adapted for WebAssembly by
+    <a href="https://github.com/MeowScript-LLC/fx-eupl-src/tree/web-simulator-1.0.8">MeowScript LLC</a> ©
+    2026.
+  </p>
+  <p>
+    Modified December 22, 2026 by PixLlama contributors. We restored WLED’s internal gamma tables, added
+    per-strip palette input, omitted additional gradient tables and wrote a standalone playback worker.
+    The modified engine and worker are available under the
+    <a href="LICENSE.txt">European Union Public Licence 1.2</a> without warranty. PixLlama is independent
+    of WLED and MeowScript.
+  </p>
+  <h2>Source and attribution</h2>
+  <ul>
+    <li>
+      <a href="source.tgz" download>Download the matching engine source and build instructions</a>
+      (tar.gz)
+    </li>
+    <li><a href="worker.js">Read the worker source</a></li>
+    <li><a href="NOTICE.txt">Copyright notices, credits and third-party terms</a> including FastLED</li>
+    <li>
+      <a href="palettes.tsv">Upstream palette attribution and licenses</a>,
+      <a href="GPL-2.0.txt">GPL 2.0</a> and <a href="FDL-1.2.txt">GFDL 1.2</a>
+    </li>
+  </ul>
+  <p>
+    In addition to the ten gradients omitted upstream, this build omits the gradient data credited to
+    Nevit Dilmen and GMT. Those palettes and custom colors can be supplied by your controller. See
+    REBUILD.txt in the source archive for the complete list of changes.
+  </p>
+</html>

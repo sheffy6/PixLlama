@@ -1,0 +1,288 @@
+WLED Effect Simulator by MeowScript
+Copyright (c) 2026 MeowScript LLC. Licensed under the EUPL 1.2 (see LICENSE.txt).
+Independent tool by MeowScript LLC. Not affiliated with or endorsed by the WLED project.
+Last modified on 2026-12-11.
+
+1. WLED
+https://github.com/wled/WLED, based on v16.0.1, commit 29b389df1c1aaec6ff53aea742d17063b985906c.
+Copyright (c) 2016-present Christian Schwinne and individual WLED contributors
+Licensed under the EUPL v. 1.2 or later
+  FX.cpp, FX_fcn.cpp, FX.h: Copyright (c) 2016 Harm Aldick. Adapted from code originally licensed under the MIT license
+  FX.h Segment class: (c) 2022 Blaz Kristan (@blazoncek)
+  FX_2Dfcn.cpp: Copyright (c) 2022 Blaz Kristan. Adapted from code originally licensed under the MIT license
+  FXparticleSystem.cpp, FXparticleSystem.h: by DedeHai (Damian Schneider) 2013-2024, Copyright (c) 2024 Damian Schneider
+  The credits for each effect are kept in FX.cpp.
+Every file that was changed says so at its top, with the date. All changes are made by prepare.py.
+
+2. FastLED
+https://github.com/FastLED/FastLED. Parts of the color, palette and math code (fastled_slim, colors.cpp) come from FastLED 3.6.0.
+
+The MIT License (MIT)
+
+Copyright (c) 2013 FastLED
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+3. Color palettes
+Reduced to a few color stops and adjusted by the WLED contributors. Source and licence of each palette: palettes.tsv.
+
+Blackheartedwolf: CC BY 3.0
+  Retro Clown (id 56): http://seaviewsensing.com/pub/cpt-city/bhw/bhw1/bhw1_01.c3g
+  Candy (id 57): http://seaviewsensing.com/pub/cpt-city/bhw/bhw1/bhw1_04.c3g
+  Toxy Reaf (id 58): http://seaviewsensing.com/pub/cpt-city/bhw/bhw1/bhw1_05.c3g
+  Fairy Reaf (id 59): http://seaviewsensing.com/pub/cpt-city/bhw/bhw1/bhw1_06.c3g
+  Semi Blue (id 60): http://seaviewsensing.com/pub/cpt-city/bhw/bhw1/bhw1_14.c3g
+  Pink Candy (id 61): http://seaviewsensing.com/pub/cpt-city/bhw/bhw1/bhw1_three.c3g
+  Red Reaf (id 62): http://seaviewsensing.com/pub/cpt-city/bhw/bhw1/bhw1_w00t.c3g
+  Aqua Flash (id 63): http://seaviewsensing.com/pub/cpt-city/bhw/bhw2/bhw2_23.c3g
+  Yelblu Hot (id 64): http://seaviewsensing.com/pub/cpt-city/bhw/bhw2/bhw2_xc.c3g
+  Lite Light (id 65): http://seaviewsensing.com/pub/cpt-city/bhw/bhw2/bhw2_45.c3g
+  Red Flash (id 66): http://seaviewsensing.com/pub/cpt-city/bhw/bhw2/bhw2_22.c3g
+  Blink Red (id 67): http://seaviewsensing.com/pub/cpt-city/bhw/bhw3/bhw3_40.c3g
+  Red Shift (id 68): http://seaviewsensing.com/pub/cpt-city/bhw/bhw3/bhw3_52.c3g
+  Red Tide (id 69): http://seaviewsensing.com/pub/cpt-city/bhw/bhw4/bhw4_097.c3g
+  Candy2 (id 70): http://seaviewsensing.com/pub/cpt-city/bhw/bhw4/bhw4_017.c3g
+
+ElvenSword: credit requested for use, required for distribution
+  Rivendell (id 14): http://seaviewsensing.com/pub/cpt-city/es/rivendell/es_rivendell_15.c3g
+  Breeze (id 15): http://seaviewsensing.com/pub/cpt-city/es/ocean_breeze/es_ocean_breeze_036.c3g
+  Splash (id 19): http://seaviewsensing.com/pub/cpt-city/es/pink_splash/es_pinksplash_08.c3g
+  Vintage (id 23): http://seaviewsensing.com/pub/cpt-city/es/vintage/es_vintage_01.c3g
+  Landscape (id 25): http://seaviewsensing.com/pub/cpt-city/es/landscape/es_landscape_64.c3g
+  Beech (id 26): http://seaviewsensing.com/pub/cpt-city/es/landscape/es_landscape_33.c3g
+  Grintage (id 32): http://seaviewsensing.com/pub/cpt-city/es/vintage/es_vintage_57.c3g
+  Autumn (id 39): http://seaviewsensing.com/pub/cpt-city/es/autumn/es_autumn_19.c3g
+
+Nevit Dilmen, via cpt-city: GNU GPL as published on cpt-city (no version given; the license text in the cpt-city record is the GNU Free Documentation License 1.2, full text: FDL-1.2.txt next to this file, https://www.gnu.org/licenses/old-licenses/fdl-1.2.html)
+  Sunset (id 13): http://seaviewsensing.com/pub/cpt-city/nd/atmospheric/Sunset_Real.c3g
+  Analogous (id 18): http://seaviewsensing.com/pub/cpt-city/nd/red/Analogous_1.c3g
+  Pastel (id 20): http://seaviewsensing.com/pub/cpt-city/nd/atmospheric/Sunset_Yellow.c3g
+  Sunset 2 (id 21): http://seaviewsensing.com/pub/cpt-city/nd/atmospheric/Another_Sunset.c3g
+  Beach (id 22): http://seaviewsensing.com/pub/cpt-city/nd/atmospheric/Beech.c3g
+  Tertiary (id 34): http://seaviewsensing.com/pub/cpt-city/nd/vermillion/Tertiary_01.c3g
+  Cyane (id 37): http://seaviewsensing.com/pub/cpt-city/nd/atmospheric/Colorfull.c3g
+  Light Pink (id 38): http://seaviewsensing.com/pub/cpt-city/nd/atmospheric/Pink_Purple.c3g
+  Magenta (id 40): http://seaviewsensing.com/pub/cpt-city/nd/basic/BlacK_Blue_Magenta_White.c3g
+  Magred (id 41): http://seaviewsensing.com/pub/cpt-city/nd/basic/BlacK_Magenta_Red.c3g
+  Yelmag (id 42): http://seaviewsensing.com/pub/cpt-city/nd/basic/BlacK_Red_Magenta_Yellow.c3g
+  Yelblu (id 43): http://seaviewsensing.com/pub/cpt-city/nd/basic/Blue_Cyan_Yellow.c3g
+
+GMT, the Generic Mapping Tools (Wessel and Smith), via cpt-city: GNU GPL 2 as published on cpt-city (full text: GPL-2.0.txt next to this file, https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)
+  Drywet (id 30): http://seaviewsensing.com/pub/cpt-city/gmt/GMT_drywet.c3g
+
+GRID-Arendal: credit to the designer and a link
+  Temperature (id 54): http://seaviewsensing.com/pub/cpt-city/arendal/temperature.c3g
+
+Creative Commons Attribution 3.0: https://creativecommons.org/licenses/by/3.0/
+Not included (no permission to distribute found): Red & Blue, Yellowout, Departure, Sherbet, Hult, Hult 64, Jul, Rewhi, Fire, Icefire.
+
+4. QR code drawing (the QR card page)
+qrcode 1.5.4 (https://github.com/soldair/node-qrcode), MIT License:
+
+Copyright (c) 2012 Ryan Day
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+It includes dijkstrajs 1.0.3 (https://github.com/tcort/dijkstrajs), MIT License:
+
+Dijkstra path-finding functions. Adapted from the Dijkstar Python project.
+
+Copyright (C) 2008
+  Wyatt Baldwin <self@wyattbaldwin.com>
+  All rights reserved
+
+Licensed under the MIT license.
+
+  http://www.opensource.org/licenses/mit-license.php
+
+The MIT license grants:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+5. Unicode data
+src/scripts/sim/scripts-table.js is generated from Scripts.txt of the Unicode Character Database, version 15.1.0 (https://www.unicode.org/Public/15.1.0/ucd/Scripts.txt), under the Unicode License v3:
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2023 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+6. Font
+The pages use the Inter font (https://github.com/rsms/inter), served from this website, under the SIL Open Font License 1.1:
+
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION AND CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+7. Corrections
+legal@meowscript.com

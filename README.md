@@ -31,7 +31,7 @@ With WLED connected, watch live LED output on the photo, switch power, adjust br
 
 ## Effect Library
 
-Go to **Effects → Manage effects** to choose which WLED effects and palettes appear in PixLlama. The default collection includes 23 effects with house previews and 15 palettes. Connect a controller to see its full library. **Live only** designs run on WLED and appear in **Now playing** after you apply them.
+Go to **Effects → Manage effects** to choose what appears in PixLlama. The default collection includes 23 effects and 15 palettes. Connect WLED to browse its full library. A local WebAssembly worker runs WLED 16.0.1 algorithms for up to 160 strip effects on your photo, including saved scenes and playlist previews. See [preview options and limits](docs/guide.md#effect-previews).
 
 Library choices follow you across paired devices. Hiding a design keeps saved scenes and playlists intact. [Learn how to customize the library](docs/guide.md#effect-library).
 
@@ -139,4 +139,6 @@ PixLlama uses the [Spectrum mark](brand/spectrum.svg). To rebuild its icons and 
 
 ## License
 
-[MIT](LICENSE) © 2026 PixLlama contributors.
+The PixLlama application is [MIT licensed](LICENSE) © 2026 PixLlama contributors.
+
+The optional [WLED preview engine](engine/README.md) and its worker are separately licensed under [EUPL 1.2](public/assets/wled/LICENSE.txt). Based on WLED 16.0.1 © 2016–present Christian Schwinne and contributors and the MeowScript simulator © 2026 MeowScript LLC. Modified December 22, 2026 by PixLlama contributors. Redistribute the [matching engine source](public/assets/wled/source.tgz), [worker source](public/assets/wled/worker.js), [notices](public/assets/wled/NOTICE.txt) and [palette credits](public/assets/wled/palettes.tsv) with the module. Installed copies include these under **Settings → WLED previews → Source and licenses**.

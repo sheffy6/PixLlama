@@ -64,6 +64,8 @@ export async function fixture({
   }
   const lamps = Array(300).fill(null)
   const fake = http.createServer(async (req, res) => {
+    if (req.url === '/settings/s.js?p=2')
+      return res.end('d.Sf.GV.value="2.8";d.Sf.OTHER.value="private-setting";')
     if (req.url === '/json/fxdata') return res.end(JSON.stringify(metadata))
     if (req.url === '/json/palx?page=0') return res.end(JSON.stringify({ m: 1, p: {} }))
     if (req.url === '/json/palx?page=1') return res.end(JSON.stringify({ m: 1, p: swatches }))

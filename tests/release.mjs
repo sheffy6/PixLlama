@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { workers } from '../updates/worker.mjs'
 import { materialize, packageName, unpack } from '../updates/releases.mjs'
 import assert from 'node:assert/strict'
@@ -23,6 +23,11 @@ try {
   const dest = join(dir, 'app'),
     alias = join(dir, 'current')
   await materialize(image, dest)
+  // Keep the matching source and notices available even on offline installs.
+  for (const name of await readdir('public/assets/wled')) {
+    const original = await readFile(join('public/assets/wled', name))
+    assert.ok(original.equals(await readFile(join(dest, 'dist/assets/wled', name))), name)
+  }
   await symlink(dest, alias, 'dir')
   const cert = join(dir, 'cert.pem'),
     key = join(dir, 'key.pem')

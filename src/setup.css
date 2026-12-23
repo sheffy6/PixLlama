@@ -131,6 +131,31 @@ dialog.setup-panel {
 .setup-links small {
   margin-left: 4px;
 }
+.preview-setting {
+  margin-top: 12px;
+}
+.preview-setting button {
+  width: 100%;
+  padding: 0;
+  min-height: 44px;
+}
+.preview-setting button span {
+  margin-left: auto;
+  padding: 4px 12px;
+  font-size: 13px;
+  border-radius: 16px;
+  background: #ffffff12;
+}
+.preview-setting button[aria-checked='true'] span {
+  background: #7444d2;
+  color: white;
+}
+.preview-setting a {
+  display: inline-block;
+  color: #c7b6ff;
+  font-size: 13px;
+  padding: 10px 0 4px;
+}
 .setup-buttons {
   display: flex;
   gap: 4px;
