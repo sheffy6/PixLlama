@@ -6,10 +6,22 @@ import { studioHeaders, unpaired, type Controller } from './model'
 export class PixelFeed extends EventTarget {
   rgb: Uint8Array | null = null
   brightness = 0
+  private frame?: number
+  private paint = () => {
+    this.frame = undefined
+    this.dispatchEvent(new Event('frame'))
+  }
   publish(rgb: Uint8Array | null, brightness = 0) {
     this.rgb = rgb
     this.brightness = brightness
-    this.dispatchEvent(new Event('frame'))
+    // Several network reads can land between screen refreshes. Paint only
+    // the newest one, but clear stale output immediately on power off or loss.
+    if (!rgb || !brightness) {
+      if (this.frame !== undefined) cancelAnimationFrame(this.frame)
+      this.paint()
+    } else if (this.frame === undefined) {
+      this.frame = requestAnimationFrame(this.paint)
+    }
   }
 }
 

@@ -2,6 +2,45 @@ import { chromium, webkit, devices } from 'playwright'
 import assert from 'node:assert/strict'
 import { fixture } from './fixture.mjs'
 
+// Cycle through more than a thousand hues. Count the actual sprite sources
+// instead of imposing a hardware-dependent frame rate on CI.
+async function checkLiveColors(page, peek) {
+  const photo = page.locator('.preview canvas')
+  await photo.evaluate((canvas) => {
+    const ctx = canvas.getContext('2d')
+    const draw = ctx.drawImage
+    const seen = new WeakSet()
+    canvas.sources = 0
+    ctx.drawImage = function (source, ...args) {
+      if (!seen.has(source)) {
+        seen.add(source)
+        canvas.sources++
+      }
+      return draw.call(this, source, ...args)
+    }
+  })
+  for (let frame = 0; frame < 5; frame++) {
+    for (let i = 0; i < 300; i++) {
+      const index = frame * 300 + i
+      const rgb = [(index % 22) * 12, (Math.floor(index / 22) % 22) * 12]
+      rgb.splice(Math.floor(index / (22 * 22)) % 3, 0, 255)
+      peek.colors.set(rgb, 3 * i)
+    }
+    peek.colors[0] = 50 + frame
+    await page.waitForFunction(
+      (marker) =>
+        document.querySelector('.output-strip canvas').getContext('2d').getImageData(0, 0, 1, 1)
+          .data[0] === marker,
+      peek.colors[0],
+    )
+  }
+  const sources = await photo.evaluate((canvas) => {
+    delete canvas.getContext('2d').drawImage
+    return canvas.sources
+  })
+  assert.equal(sources, 1, 'live LED colors should share one sprite sheet across frames')
+}
+
 async function observe(engine, phone) {
   const f = await fixture()
   const browser = await engine.launch()
@@ -87,6 +126,8 @@ async function observe(engine, phone) {
           ),
         )
     assert.deepEqual(await rgb(), [...peek.colors])
+    await checkLiveColors(page, peek)
+    assert.deepEqual(await rgb(), [...peek.colors])
     const raw = () => page.locator('.watching .preview canvas').evaluate((c) => c.toDataURL())
     const first = await raw()
     peek.colors.fill(0)
@@ -122,6 +163,7 @@ async function observe(engine, phone) {
     assert.deepEqual(peek.subscriptions, [{ lv: true }])
     await tap('Expand preview')
     await page.locator('dialog canvas').waitFor()
+    assert.equal(await photo.count(), 0, 'do not render a second live photo behind the expanded one')
     await page.waitForTimeout(200)
     assert.deepEqual(await ends(page.locator('dialog canvas')), [1, 0, -1])
     await tap('Shrink preview')

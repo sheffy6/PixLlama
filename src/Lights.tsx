@@ -195,17 +195,9 @@ function distribute(paths: Point[][], w: number, h: number, count: number) {
   return { points, pitch }
 }
 
-// Small cached light sprites keep the gallery and preview inexpensive on phones.
-const cache = new Map<number, HTMLCanvasElement>()
-function bulb(color: RGB) {
-  const [r, g, b] = color.map((n) => Math.min(255, Math.round(n / 12) * 12))
-  const key = (r << 16) | (g << 8) | b
-  const saved = cache.get(key)
-  if (saved) return saved
-  const sprite = document.createElement('canvas')
-  sprite.width = sprite.height = 80
-  const ctx = sprite.getContext('2d')!
-  const light = ctx.createRadialGradient(40, 40, 0, 40, 40, 40)
+function paintBulb(ctx: CanvasRenderingContext2D, x: number, y: number, side: number, [r, g, b]: RGB) {
+  const radius = side / 2
+  const light = ctx.createRadialGradient(x + radius, y + radius, 0, x + radius, y + radius, radius)
   const strength = Math.max(r, g, b) / 255
   const hue = (alpha: number) => 'rgba(' + [r, g, b, alpha].join(',') + ')'
   const core = (amount: number) =>
@@ -223,7 +215,50 @@ function bulb(color: RGB) {
   light.addColorStop(0.73, hue(0.048))
   light.addColorStop(1, hue(0))
   ctx.fillStyle = light
-  ctx.fillRect(0, 0, 80, 80)
+  ctx.fillRect(x, y, side, side)
+}
+
+// Live and WLED frames normalize one channel to full intensity. Store the
+// other two channels on a 22 x 22 grid for each possible dominant channel.
+// One shared, immutable sheet avoids allocating hundreds of canvases per
+// frame when the strip cycles through more colors than a cache can hold.
+const spriteSize = 36
+const colorStep = 12
+const levels = Math.round(255 / colorStep) + 1
+const full = (levels - 1) * colorStep
+let sheet: HTMLCanvasElement | undefined
+function bulbSheet() {
+  if (sheet) return sheet
+  const canvas = document.createElement('canvas')
+  const bandWidth = levels * spriteSize
+  canvas.width = 3 * bandWidth
+  canvas.height = bandWidth
+  const ctx = canvas.getContext('2d')!
+  for (let i = 0; i < levels; i++) {
+    for (let j = 0; j < levels; j++) {
+      const x = i * spriteSize,
+        y = j * spriteSize
+      const a = i * colorStep,
+        b = j * colorStep
+      paintBulb(ctx, x, y, spriteSize, [full, a, b])
+      paintBulb(ctx, x + bandWidth, y, spriteSize, [a, full, b])
+      paintBulb(ctx, x + 2 * bandWidth, y, spriteSize, [a, b, full])
+    }
+  }
+  sheet = canvas
+  return canvas
+}
+
+// Basic previews and custom patterns can also use unnormalized colors.
+const cache = new Map<number, HTMLCanvasElement>()
+function bulb(color: RGB) {
+  const [r, g, b] = color.map((n) => Math.min(255, Math.round(n / colorStep) * colorStep))
+  const key = (r << 16) | (g << 8) | b
+  const saved = cache.get(key)
+  if (saved) return saved
+  const sprite = document.createElement('canvas')
+  sprite.width = sprite.height = 80
+  paintBulb(sprite.getContext('2d')!, 0, 0, 80, [r, g, b])
   if (cache.size > 650) cache.clear()
   cache.set(key, sprite)
   return sprite
@@ -304,6 +339,7 @@ function Simulation({
         if (!data || data.length !== n * 3) return
         const brightness = (feed ? feed.brightness / 255 : look!.bri / 100) ** 0.64
         if (!brightness) return
+        const bulbs = bulbSheet()
         for (let i = 0; i < points.length; i++) {
           const base = (rgb && reverse ? n - 1 - i : i) * 3
           const r = data[base],
@@ -312,9 +348,22 @@ function Simulation({
           const peak = Math.max(r, g, b)
           if (!peak) continue
           const [x, y] = points[i]
-          const scale = 255 / peak
+          const scale = 255 / (peak * colorStep)
+          const band = peak === r ? 0 : peak === g ? 1 : 2
+          const col = band * levels + Math.round((band === 0 ? g : r) * scale)
+          const row = Math.round((band === 2 ? g : b) * scale)
           ctx.globalAlpha = (brightness * peak) / 255
-          ctx.drawImage(bulb([r * scale, g * scale, b * scale]), x - size, y - size, 2 * size, 2 * size)
+          ctx.drawImage(
+            bulbs,
+            col * spriteSize,
+            row * spriteSize,
+            spriteSize,
+            spriteSize,
+            x - size,
+            y - size,
+            2 * size,
+            2 * size,
+          )
         }
         return
       }

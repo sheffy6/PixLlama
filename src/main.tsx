@@ -578,7 +578,8 @@ function App({ session }: { session: Session }) {
           className={live ? 'preview is-live' : 'preview'}
           aria-label={watching ? 'House LED output' : 'House preview'}
         >
-          {photo}
+          {/* The full-screen player uses the same feed. Only paint the visible photo. */}
+          {(!watching || dialog !== 'expand') && photo}
           <div className="overlay row between top">
             {watching ? (
               <div className="glass row player-title">
