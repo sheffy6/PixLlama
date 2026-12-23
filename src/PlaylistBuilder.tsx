@@ -16,7 +16,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Modal } from './components'
-import { liveOnly } from './library'
+import { plan, usePreviews } from './preview'
 import { Lights, Photo } from './Lights'
 import { starters } from './PatternBuilder'
 import { reordered, useGroupDrag } from './useGroupDrag'
@@ -213,6 +213,7 @@ export function PlaylistBuilder({
   const [playing, setPlaying] = useState(false)
   const [pass, setPass] = useState(1)
   const { cues } = list
+  const previewSettings = usePreviews()
   const length = total(cues)
   const editor = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -521,7 +522,11 @@ export function PlaylistBuilder({
                     <Photo {...photo} look={cue?.look ?? current.look} at={local} />
                   </div>
                   <div className="show-label">
-                    <span>{liveOnly(cue?.look ?? current.look) ? 'Live only' : 'Preview'}</span>
+                    <span>
+                      {plan(cue?.look ?? current.look, previewSettings).kind === 'live'
+                        ? 'Live only'
+                        : 'Preview'}
+                    </span>
                     {cue && <strong>{cue.name}</strong>}
                   </div>
                 </div>

@@ -13,29 +13,33 @@ import {
 } from 'lucide-react'
 import { Modal, Swatch } from './components'
 import { Lights } from './Lights'
-import { defaults, type Visibility, type Effect, type Palette } from './model'
-import { available, keyOf, recommended, shown, type Library, type Kind } from './library'
+import { type Visibility, type Effect, type Palette } from './model'
+import { available, keyOf, makeLook, recommended, shown, type Library, type Kind } from './library'
+import { needsPalette, plan, usePreviews } from './preview'
 import './library.css'
 
 type Item = Effect | Palette
 const label = (item: Item) => ('label' in item ? item.label : item.name)
-function detail(item: Item) {
+function describe(item: Item, settings: ReturnType<typeof usePreviews>) {
   if (item.unavailable) return 'Unavailable on this controller'
   if ('pal' in item) {
     const meta = item.meta
     if (meta?.incompatible) return 'Matrix only · Requires a 2D layout'
+    const kind = plan(makeLook(item, settings.allPalettes), settings).kind
     const features = [
-      meta ? 'Live only' : 'House preview',
-      meta?.audio && 'Audio',
+      kind === 'live' ? 'Live only' : kind === 'wled' ? 'WLED preview' : 'Basic preview',
+      meta?.audio && (kind === 'wled' ? 'Simulated audio' : 'Audio'),
       (meta?.matrix || item.matrix) && 'Strip + 2D',
     ]
     return features.filter(Boolean).join(' · ')
   }
   if (item.id >= 128) return 'Custom palette'
-  if (item.id <= 1) return 'Live only'
+  if (item.id <= 1) return settings.enabled && !settings.failed ? 'WLED preview' : 'Live only'
+  if (needsPalette(item.id) && settings.paletteStops?.[item.id]) return 'Colors from WLED'
   return item.name !== item.label ? item.name.replace(/^\* /, '') : 'WLED palette'
 }
 const Art = memo(function Art({ item }: { item: Item }) {
+  const settings = usePreviews()
   if ('label' in item)
     return (
       <Swatch
@@ -51,13 +55,14 @@ const Art = memo(function Art({ item }: { item: Item }) {
       />
     )
   const meta = item.meta
+  const look = makeLook(item, settings.allPalettes, 100)
   return (
     <span className="library-art" aria-hidden>
-      {!meta ? (
-        <Lights look={defaults(item.id, 100)} paused />
-      ) : meta.incompatible ? (
+      {meta?.incompatible ? (
         <Grid3X3 />
-      ) : meta.audio ? (
+      ) : plan(look, settings).kind !== 'live' ? (
+        <Lights look={look} paused />
+      ) : meta?.audio ? (
         <AudioLines />
       ) : (
         <Radio />
@@ -83,6 +88,8 @@ export function EffectLibrary({
   close: () => void
 }) {
   const [kind, setKind] = useState(initial)
+  const previews = usePreviews()
+  const detail = (item: Item) => describe(item, previews)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
   const [draft, setDraft] = useState<Visibility>(settings ?? { effects: {}, palettes: {} })

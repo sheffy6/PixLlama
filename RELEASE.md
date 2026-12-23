@@ -1,8 +1,7 @@
-PixLlama v0.3.0 adds the **Effect Library**.
+PixLlama v0.4.0 brings WLED effects to your house photo.
 
-- Open **Effects → Manage effects** to browse WLED effects and palettes. The original 23 effects and 15 palettes are shown by default.
-- Search, filter, and choose what appears across paired devices. You can restore the recommended selection at any time.
-- Use WLED’s controls and custom palettes in scenes and playlists. House previews stay available for recommended effects. **Live only** designs show their output in **Now playing** once applied.
-- Hide effects and palettes without losing saved designs or favorites. Matrix-only effects stay disabled for strips.
+- Preview up to 160 compatible strip effects, saved scenes and playlists with the WLED 16.0.1 WebAssembly engine. Your 23 default effects and library choices stay in place.
+- Try controller palettes and simulated audio. Now playing continues to show your real LEDs.
+- Turn off **Settings → WLED previews** in any browser to use basic previews. The same panel includes the engine source and licenses.
 
-Read the [Effect Library guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#effect-library).
+The preview supports a single strip of up to 1,024 LEDs. Unsupported designs stay editable as **Live only**. See the [preview guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#effect-previews) and [engine notices](https://github.com/sheffy6/PixLlama/blob/main/engine/README.md).

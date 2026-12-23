@@ -31,6 +31,10 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.tgz': 'application/gzip',
+  '.txt': 'text/plain; charset=utf-8',
+  '.tsv': 'text/plain; charset=utf-8',
 }
 const fail = (status, message) => {
   throw Object.assign(new Error(message), { status })
@@ -172,13 +176,15 @@ export async function createStudio({
           controller +
             (page !== undefined
               ? '/json/palx?page=' + page
-              : presets === 'metadata'
-                ? '/json/fxdata'
-                : presets
-                  ? '/presets.json'
-                  : payload
-                    ? '/json/state'
-                    : '/json'),
+              : presets === 'gamma'
+                ? '/settings/s.js?p=2'
+                : presets === 'metadata'
+                  ? '/json/fxdata'
+                  : presets
+                    ? '/presets.json'
+                    : payload
+                      ? '/json/state'
+                      : '/json'),
         )
         // macOS can wait several seconds for an IPv6 response from IPv4-only
         // mDNS boards. Resolve each time so the address can change via DHCP.
@@ -188,13 +194,19 @@ export async function createStudio({
         const res = await fetch(endpoint, {
           method: payload ? 'POST' : 'GET',
           redirect: 'error',
-          signal: AbortSignal.timeout(4000),
+          signal: AbortSignal.timeout(presets === 'gamma' ? 1400 : 4000),
           ...(payload && {
             body: JSON.stringify(payload),
             headers: { 'Content-Type': 'application/json' },
           }),
         })
         if (!res.ok) throw new Error()
+        if (presets === 'gamma') {
+          // WLED exposes its LED settings as form assignments. Extract only
+          // this bounded number. Never evaluate or forward the script.
+          const value = Number(/d\.Sf\.GV\.value="(\d(?:\.\d{1,2})?)";/.exec(await res.text())?.[1])
+          return value >= 1 && value <= 5 ? value : undefined
+        }
         const data = await res.json()
         if (payload) invalidate()
         if (payload || version === before) reconcile?.(data, !!payload)
@@ -271,8 +283,10 @@ export async function createStudio({
         fail(502, 'WLED effect details unavailable.')
       return metadata
     })
+    const readGamma = cached(() => wled(null, 'gamma'))
     const samples = cached(async () => {
       const bank = new Map()
+      const paletteStops = {}
       let pages = 0
       for (let page = 0; page <= pages; page++) {
         const data = await wled(null, true, page)
@@ -281,23 +295,34 @@ export async function createStudio({
         if (!page) pages = data.m
         for (const [id, stops] of Object.entries(data.p)) {
           const colors = paletteColors(stops)
-          if (colors) bank.set(Number(id), colors)
+          const slot = Number(id)
+          if (colors && Number.isInteger(slot) && slot >= 6 && slot <= 255) {
+            bank.set(slot, colors)
+            paletteStops[slot] = stops
+          }
         }
       }
-      return bank
+      return { bank, paletteStops }
     })
     async function library(refresh, device) {
       const d = device ?? (await read())
       describe(d)
       const metadata = await getMetadata(d.info.ver, refresh).catch(() => null)
-      const bank = await samples(d.info.ver, refresh).catch(() => null)
+      const { bank, paletteStops } = await samples(d.info.ver, refresh).catch(() => ({}))
       const warning = [
         !metadata && 'WLED effect details unavailable.',
         !bank && 'Palette samples unavailable.',
       ]
         .filter(Boolean)
         .join(' ')
-      return { targetId, ...discoverLibrary(d, metadata, bank ?? new Map()), warning }
+      const gamma = await readGamma(d.info.ver, refresh).catch(() => undefined)
+      return {
+        targetId,
+        ...discoverLibrary(d, metadata, bank ?? new Map()),
+        paletteStops,
+        gamma,
+        warning,
+      }
     }
     const output = await lightOutput({
       getMetadata,
@@ -754,8 +779,11 @@ export async function createStudio({
       )
       res.writeHead(200, {
         'Content-Type': type,
+        'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy':
-          "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          file === resolve(dist, 'assets/wled/worker.js')
+            ? "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'"
+            : "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
       })
       res.end(bytes)
     } catch (e) {

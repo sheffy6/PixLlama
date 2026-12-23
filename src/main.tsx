@@ -45,7 +45,8 @@ import {
   type Studio,
 } from './model'
 import { EffectLibrary } from './EffectLibrary'
-import { useLibrary, resolveEffect, liveOnly, makeLook, type Kind } from './library'
+import { useLibrary, resolveEffect, makeLook, type Kind } from './library'
+import { plan, PreviewContext, usePreviewSettings, previewDescription, flashes } from './preview'
 import { Brand, Modal, Palettes, Settings } from './components'
 import { Access, TrustedDevices, type Session } from './Devices'
 import { Setup, useFirstRun } from './Setup'
@@ -108,6 +109,9 @@ function App({ session }: { session: Session }) {
   const [search, setSearch] = useState('')
   const [favorite, setFavorite] = useState<number[]>(() => JSON.parse(preference('hearts') || '[]'))
   const [paused, setPaused] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [playFlashes, setPlayFlashes] = useState(false)
+  const gated = !patternActive && flashes(look.fx)
+  const previewPaused = paused || (gated && !playFlashes)
   const [name, setName] = useState('')
   const [deleting, setDeleting] = useState('')
   const [notice, setNotice] = useState<{ text: string; failed: boolean }>()
@@ -191,10 +195,21 @@ function App({ session }: { session: Session }) {
   const projectVersion = useRef(-1)
   const editing = useRef(false)
   const [libraryTab, setLibraryTab] = useState<Kind>('effects')
-  const library = useLibrary(controller, studio.library, dialog === 'library', !!look.native)
-  const effect = resolveEffect(look, library.allEffects)
+  const library = useLibrary(
+    controller,
+    studio.library,
+    dialog === 'library' || dialog === 'playlists' || !watching,
+    !!look.native,
+  )
+  const selectedEffect = resolveEffect(look, library.allEffects)
   const { visibleEffects, previews } = library
-  const needsLive = liveOnly(design)
+  const count = controller?.count || 300
+  const previewsConfig = usePreviewSettings(count, library)
+  const effect = {
+    ...selectedEffect,
+    description: previewDescription(look, selectedEffect.description, previewsConfig),
+  }
+  const needsLive = plan(design, previewsConfig).kind === 'live'
   function manage(kind: Kind) {
     previewOnly()
     setLibraryTab(kind)
@@ -211,7 +226,6 @@ function App({ session }: { session: Session }) {
       setPreview(library.entries[0].look)
   }, [hasPreview, library.entries, visibleEffects, look.fx])
   const designName = patternActive ? 'Pattern' : effect.name
-  const count = controller?.count || 300
   const layout = studio.layout || sample
   // A photo can include planned runs. Match a selected run by its points
   // so a new or reordered layout never maps output to an unrelated path.
@@ -308,6 +322,7 @@ function App({ session }: { session: Session }) {
     }
   }
   function choose(next: Design) {
+    setPlayFlashes(false)
     setLook(next)
     if (scenes) {
       if ('blocks' in next) setPatternScene((n) => n + 1)
@@ -316,7 +331,9 @@ function App({ session }: { session: Session }) {
     if (window.scrollY > 90)
       window.scrollTo({
         top: 0,
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        behavior: matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches
+          ? 'instant'
+          : 'smooth',
       })
   }
   function switchTab(next: Tab) {
@@ -334,11 +351,14 @@ function App({ session }: { session: Session }) {
   const pause = !watching && !patternActive && !needsLive && (
     <button
       className="glass icon"
-      aria-label={paused ? 'Play preview' : 'Pause preview'}
-      title={paused ? 'Play preview' : 'Pause preview'}
-      onClick={() => setPaused(!paused)}
+      aria-label={previewPaused ? 'Play preview' : 'Pause preview'}
+      title={previewPaused ? 'Play preview' : 'Pause preview'}
+      onClick={() => {
+        if (gated) setPlayFlashes(previewPaused)
+        setPaused(!previewPaused)
+      }}
     >
-      {paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
+      {previewPaused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
     </button>
   )
   const photo = watching ? (
@@ -351,7 +371,7 @@ function App({ session }: { session: Session }) {
   ) : (
     <Photo
       layout={layout}
-      paused={paused}
+      paused={previewPaused}
       look={patternActive && dragPreview ? { ...pattern, blocks: dragPreview } : design}
       count={count}
       reverse={controller?.reverse}
@@ -414,7 +434,7 @@ function App({ session }: { session: Session }) {
   )
   const failure = error && <p role="alert">{error}</p>
   return (
-    <>
+    <PreviewContext.Provider value={previewsConfig}>
       <header>
         <div className="shell row">
           <button className="brand-home" aria-label="PixLlama home" onClick={watch}>
@@ -992,7 +1012,7 @@ function App({ session }: { session: Session }) {
           {notice.text}
         </div>
       )}
-    </>
+    </PreviewContext.Provider>
   )
 }
 createRoot(document.getElementById('root')!).render(

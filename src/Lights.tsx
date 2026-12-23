@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useMemo } from 'react'
 import { paletteOf, type Design, type Point, type Layout } from './model'
 import type { PixelFeed } from './useNowPlaying'
 import { chase2ColorIndex } from './catalog.mjs'
 
-import { liveOnly } from './library'
+import { openStrip, plan, usePreviews } from './preview'
 import { Radio } from 'lucide-react'
 import { pixels } from './pattern.mjs'
 
@@ -234,25 +234,49 @@ type Props = { layout?: Layout; count?: number; at?: number } & (
   | { feed: PixelFeed; look?: never; paused?: never; reverse?: never }
 )
 export function Lights(props: Props) {
-  if (props.look && liveOnly(props.look))
-    return props.layout ? null : (
+  const settings = usePreviews()
+  const { look, count } = props
+  const preview = useMemo(() => look && plan(look, settings, count), [look, settings, count])
+  if (preview?.kind === 'live')
+    return props.layout ? (
+      <span className="live-placeholder">
+        <Radio />
+        Live only · View in Now playing
+      </span>
+    ) : (
       <span className="live-art">
         <Radio />
         Live only
       </span>
     )
-  return <Simulation {...props} />
+  return <Simulation {...props} preview={preview} />
 }
-function Simulation({ look, layout, count = 300, paused, reverse, feed, at }: Props) {
+function Simulation({
+  look,
+  layout,
+  count = 300,
+  paused,
+  reverse,
+  feed,
+  at,
+  preview,
+}: Props & { preview?: ReturnType<typeof plan> }) {
+  const { fail } = usePreviews()
   const ref = useRef<HTMLCanvasElement>(null)
   const time = useRef(1.45)
+  const timeline = at !== undefined
+  const selected = look && 'fx' in look ? look.fx : undefined
   const redraw = useRef<() => void>(() => {})
+  const stopped = useRef(paused)
+  const playback = useRef<() => void>(() => {})
   useEffect(() => {
-    if (at !== undefined) {
-      time.current = 1.45 + at
-      redraw.current()
-    }
-  }, [at])
+    stopped.current = paused
+    playback.current()
+  }, [paused])
+  useEffect(() => {
+    time.current = 1.45 + (at ?? 0)
+    if (at !== undefined) redraw.current()
+  }, [at, selected])
   useEffect(() => {
     const canvas = ref.current!,
       ctx = canvas.getContext('2d')!
@@ -263,21 +287,25 @@ function Simulation({ look, layout, count = 300, paused, reverse, feed, at }: Pr
       then = 0,
       visible = false
     const n = mini ? 16 : feed ? count : Math.min(count, 5000)
-    const sample = look ? sampler(look, n) : null
-    function paint() {
+    const config = preview?.kind === 'wled' ? preview.config : undefined
+    const sample = look && !config ? sampler(look, n) : null
+    const still = mini && !!(look && 'native' in look && look.native)
+    let job: ReturnType<typeof openStrip>
+    function draw(rgb?: Uint8Array) {
       if (!visible) return
       const w = canvas.width,
         h = canvas.height
       ctx.clearRect(0, 0, w, h)
       ctx.globalCompositeOperation = 'lighter'
-      if (feed) {
+      if (feed || rgb) {
         // Peek already reports the final strip order, including reverse,
         // grouping and offsets. Never apply segment transforms again.
-        const data = feed.rgb
-        if (!data || data.length !== n * 3 || !feed.brightness) return
-        const brightness = (feed.brightness / 255) ** 0.64
+        const data = feed ? feed.rgb : rgb
+        if (!data || data.length !== n * 3) return
+        const brightness = (feed ? feed.brightness / 255 : look!.bri / 100) ** 0.64
+        if (!brightness) return
         for (let i = 0; i < points.length; i++) {
-          const base = i * 3
+          const base = (rgb && reverse ? n - 1 - i : i) * 3
           const r = data[base],
             g = data[base + 1],
             b = data[base + 2]
@@ -299,8 +327,18 @@ function Simulation({ look, layout, count = 300, paused, reverse, feed, at }: Pr
         ctx.drawImage(bulb(color), x - size, y - size, 2 * size, 2 * size)
       }
     }
+    function paint() {
+      if (!visible || document.hidden) return
+      if (!config) return draw()
+      job ??= openStrip(config, n, still, draw, fail)
+      const midpoint =
+        !timeline && config.fx === 104 && config.sx > 0 && config.sx <= 120
+          ? (((config.sx - 1) % 60) + 1) * 30000
+          : 0
+      job?.request(Math.max(0, Math.round(time.current * 1000) + midpoint))
+    }
     function tick(now: number) {
-      const interval = mini ? 80 : 33
+      const interval = mini ? 100 : 33
       if (now - then >= interval) {
         time.current += Math.min(now - then, 150) / 1000
         then = now
@@ -308,14 +346,22 @@ function Simulation({ look, layout, count = 300, paused, reverse, feed, at }: Pr
       }
       frame = requestAnimationFrame(tick)
     }
-    function start() {
+    function animate() {
       cancelAnimationFrame(frame)
-      if (!visible) return
-      paint()
-      if (look && !paused && 'fx' in look && look.fx !== 0 && look.fx !== 83) {
+      if (!visible || document.hidden || stopped.current || still) return
+      if (look && 'fx' in look && look.fx !== 0 && look.fx !== 83) {
         then = performance.now()
         frame = requestAnimationFrame(tick)
       }
+    }
+    function start() {
+      animate()
+      if (!visible || document.hidden) {
+        job?.close()
+        job = undefined
+        return
+      }
+      paint()
     }
     const resize = new ResizeObserver(() => {
       const dpr = Math.min(2.5, devicePixelRatio || 1)
@@ -343,16 +389,21 @@ function Simulation({ look, layout, count = 300, paused, reverse, feed, at }: Pr
     intersection.observe(canvas)
     resize.observe(canvas)
     redraw.current = paint
+    playback.current = animate
+    document.addEventListener('visibilitychange', start)
     feed?.addEventListener('frame', paint)
     return () => {
       redraw.current = () => {}
+      playback.current = () => {}
+      document.removeEventListener('visibilitychange', start)
+      job?.close()
       feed?.removeEventListener('frame', paint)
       cancelAnimationFrame(frame)
       resize.disconnect()
       intersection.disconnect()
     }
-  }, [look, layout, count, paused, reverse, feed])
-  return <canvas ref={ref} aria-hidden="true" />
+  }, [look, layout, count, reverse, feed, preview, fail, timeline])
+  return <canvas ref={ref} data-renderer={preview?.kind ?? 'output'} aria-hidden="true" />
 }
 
 export function Photo({ layout, ...props }: Props & { layout: Layout }) {
@@ -388,12 +439,6 @@ export function Photo({ layout, ...props }: Props & { layout: Layout }) {
           style={{ filter: 'brightness(' + (1 - layout.shade / 100) + ')' }}
         />
         <Lights {...props} layout={layout} />
-        {props.look && liveOnly(props.look) && (
-          <span className="live-placeholder">
-            <Radio />
-            Live only · View in Now playing
-          </span>
-        )}
       </div>
     </div>
   )

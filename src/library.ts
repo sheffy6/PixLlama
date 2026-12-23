@@ -17,6 +17,8 @@ import {
 
 type Discovery = {
   targetId: string
+  paletteStops?: Record<number, number[][]>
+  gamma?: number
   extraEffects: Effect[]
   extraPalettes: Palette[]
   missingEffects: number[]
@@ -56,7 +58,7 @@ export function withPalette(look: Look, p: Palette): Look {
     }),
   }
 }
-export function liveOnly(look: Design) {
+export function requiresEngine(look: Design) {
   return (
     'fx' in look && !!(look.native || (look.paletteName && !look.swatches && !paletteSlots(look.pal)))
   )
@@ -165,6 +167,8 @@ export function useLibrary(
   }, [data, prefs])
   return {
     ...items,
+    paletteStops: data?.paletteStops,
+    gamma: data?.gamma,
     busy: !!target && busy,
     warning: !target ? 'Connect WLED to discover more effects and palettes.' : error || data?.warning,
     refresh: target ? () => setRefresh((n) => n + 1) : undefined,

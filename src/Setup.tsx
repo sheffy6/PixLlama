@@ -13,6 +13,7 @@ import {
   Radio,
   RefreshCw,
   Download,
+  Sparkles,
   Smartphone,
   Spline,
   Wifi,
@@ -21,6 +22,7 @@ import {
 import { api, defaults, sample, type Controller, type DeviceInfo, type Layout } from './model'
 import { Modal } from './components'
 import { Photo } from './Lights'
+import { usePreviews } from './preview'
 import { Editor } from './Editor'
 import { TrustedDevices, SignOut, type Session } from './Devices'
 import { Automation } from './Automation'
@@ -131,6 +133,7 @@ export function Setup({
 }: Props) {
   const manage = session.role === 'owner' || session.role === 'admin'
   const [step, setStep] = useState<Step>(first ? 'welcome' : 'settings')
+  const previews = usePreviews()
   const [wizard, setWizard] = useState(first)
   const [config, setConfig] = useState<Config>()
   const [address, setAddress] = useState('')
@@ -397,6 +400,25 @@ export function Setup({
                 </button>
               </>
             )}
+          </div>
+          <div className="setup-device preview-setting">
+            <button
+              type="button"
+              role="switch"
+              aria-label="WLED previews"
+              aria-checked={previews.enabled}
+              onClick={previews.toggle}
+            >
+              <Sparkles /> WLED previews <span>{previews.enabled ? 'On' : 'Off'}</span>
+            </button>
+            <p>
+              {previews.failed
+                ? 'The engine couldn’t start. Basic previews are available. Switch off and on to retry.'
+                : 'Run WLED effects in this browser. Switch off to use basic previews.'}
+            </p>
+            <a href="/assets/wled/about.html" target="_blank" rel="noopener noreferrer">
+              WLED 16.0.1 · Source and licenses
+            </a>
           </div>
           {session.role !== 'owner' && <SignOut login={session.login} />}
         </>
