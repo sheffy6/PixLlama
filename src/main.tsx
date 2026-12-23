@@ -70,12 +70,14 @@ type Dialog =
   | 'controller'
   | 'phone'
   | 'save'
+  | 'updateScene'
   | 'delete'
   | 'expand'
   | 'playlists'
   | 'favorites'
   | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
+type Scene = Studio['scenes'][number]
 // Carry favorites and the selected run forward on the same browser origin.
 function preference(key: string) {
   const current = 'pixllama-' + key
@@ -113,6 +115,7 @@ function App({ session }: { session: Session }) {
   const gated = !patternActive && flashes(look.fx)
   const previewPaused = paused || (gated && !playFlashes)
   const [name, setName] = useState('')
+  const [source, setSource] = useState<Scene>()
   const [deleting, setDeleting] = useState('')
   const [notice, setNotice] = useState<{ text: string; failed: boolean }>()
   const [error, setError] = useState('')
@@ -188,10 +191,36 @@ function App({ session }: { session: Session }) {
     } else setPreview(next)
     edit(next)
   }
-  function save() {
-    setName('')
-    show('save')
+  function saveScene(replace: boolean) {
+    setName(replace && source ? source.name : '')
+    show(replace ? 'updateScene' : 'save')
   }
+  // Keep the version the user opened. A background sync can advance the
+  // project revision while the editor still contains an older draft.
+  const saved = source && studio.scenes.find((s) => s.id === source.id)
+  const changedElsewhere = !!source && JSON.stringify(saved) !== JSON.stringify(source)
+  const replacing = dialog === 'updateScene'
+  const sceneActions = source ? (
+    <div className="scene-actions">
+      <p>
+        Editing <strong>{source.name}</strong>
+      </p>
+      {changedElsewhere ? (
+        <p role="status">This scene changed or was removed. Save a copy or reopen it in My scenes.</p>
+      ) : (
+        <button className="primary" onClick={() => saveScene(true)}>
+          <Bookmark /> Update scene
+        </button>
+      )}
+      <button className="outline" onClick={() => saveScene(false)}>
+        Save as new
+      </button>
+    </div>
+  ) : (
+    <button className="outline save" onClick={() => saveScene(false)}>
+      <Bookmark /> Save scene
+    </button>
+  )
   const projectVersion = useRef(-1)
   const editing = useRef(false)
   const [libraryTab, setLibraryTab] = useState<Kind>('effects')
@@ -309,6 +338,26 @@ function App({ session }: { session: Session }) {
     const next = await api<Studio>('studio', { ...params, revision: studio.revision })
     setStudio(next)
     show(null)
+    return next
+  }
+  async function saveDesign() {
+    if (replacing && (!source || changedElsewhere)) return
+    try {
+      const next = await update({
+        ...(replacing ? { action: 'updateScene', id: source?.id } : { action: 'save' }),
+        name,
+        look: design,
+      })
+      setSource(replacing ? next.scenes.find((s) => s.id === source?.id) : next.scenes[0])
+      toast(replacing ? 'Scene updated' : 'Saved to My scenes')
+    } catch (e) {
+      if ((e as { status?: number }).status !== 409) throw e
+      // Sync is suspended inside a modal. Refresh the saved version while
+      // keeping the user's draft intact and never retry a write automatically.
+      const latest = await api<Studio>('studio')
+      setStudio(latest)
+      throw new Error('Another device saved changes. Review your edits before saving again.')
+    }
   }
   async function submit(fn: () => Promise<void>) {
     setBusy(true)
@@ -321,7 +370,8 @@ function App({ session }: { session: Session }) {
       setBusy(false)
     }
   }
-  function choose(next: Design) {
+  function choose(next: Design, scene?: Scene) {
+    setSource(scene)
     setPlayFlashes(false)
     setLook(next)
     if (scenes) {
@@ -338,6 +388,7 @@ function App({ session }: { session: Session }) {
   }
   function switchTab(next: Tab) {
     if (watching) backToPreview()
+    if (next !== 'My scenes' && (next === 'Patterns') !== patternActive) setSource(undefined)
     if (next === 'Patterns' && !patternActive) setLook(pattern)
     if ((next === 'Effects' || next === 'Controls') && patternActive) setLook(look)
     setTab(next)
@@ -684,7 +735,7 @@ function App({ session }: { session: Session }) {
               pitch={layout.pitchInches}
               preview={setDragPreview}
               change={setLook}
-              save={save}
+              sceneActions={sceneActions}
             />
           ) : (
             <Settings
@@ -692,7 +743,7 @@ function App({ session }: { session: Session }) {
               effect={effect}
               look={look}
               setLook={setLook}
-              save={save}
+              sceneActions={sceneActions}
               openPalette={() => show('palette')}
             />
           ))}
@@ -748,7 +799,7 @@ function App({ session }: { session: Session }) {
               {scenes
                 ? studio.scenes.map((scene) => (
                     <div className="tile scene" key={scene.id}>
-                      <button className="select" onClick={() => choose(scene.look)}>
+                      <button className="select" onClick={() => choose(scene.look, scene)}>
                         <Lights look={scene.look} paused={paused} />
                         <strong>{scene.name}</strong>
                         <small>
@@ -798,13 +849,7 @@ function App({ session }: { session: Session }) {
                 <Bookmark />
                 <h3>Save your first scene</h3>
                 <p>Save an effect or pattern with its colors and brightness for next time.</p>
-                <button
-                  className="outline"
-                  onClick={() => {
-                    setName('')
-                    show('save')
-                  }}
-                >
+                <button className="outline" onClick={() => saveScene(false)}>
                   Save current design
                 </button>
               </div>
@@ -939,20 +984,24 @@ function App({ session }: { session: Session }) {
           }}
         />
       )}
-      {dialog === 'save' && (
-        <Modal title="Save scene" close={close}>
+      {(dialog === 'save' || replacing) && (
+        <Modal title={replacing ? 'Update scene' : 'Save scene'} close={close} kind="scene-dialog">
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              submit(async () => {
-                await update({ action: 'save', name, look: design })
-                toast('Saved to My scenes')
-              })
+              submit(saveDesign)
             }}
           >
             <p>
-              Save {patternActive ? 'this pattern' : effect.name} and its settings in PixLlama for use on
-              paired devices.
+              {replacing
+                ? 'Update “' +
+                  source?.name +
+                  '” on all paired devices. Existing playlists keep their own copy.'
+                : source
+                  ? 'Give this copy a name. The original scene stays the same.'
+                  : 'Save ' +
+                    (patternActive ? 'this pattern' : effect.name) +
+                    ' and its settings for use on paired devices.'}
             </p>
             <label className="label">
               Scene name
@@ -966,15 +1015,36 @@ function App({ session }: { session: Session }) {
                 placeholder="e.g. Christmas Eve"
               />
             </label>
-            {failure}
+            {replacing && changedElsewhere ? (
+              <p role="alert">
+                Another device changed or removed this scene. Save as new to keep your edits.
+              </p>
+            ) : (
+              failure
+            )}
             <div className="row modal-actions end">
               <button type="button" onClick={close}>
                 Cancel
               </button>
-              <button className="primary" disabled={busy || !name.trim()}>
-                <Bookmark />
-                Save scene
-              </button>
+              {replacing && changedElsewhere ? (
+                <button
+                  key="copy"
+                  type="button"
+                  className="primary"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    if (name === source?.name) setName('')
+                    show('save')
+                  }}
+                >
+                  Save as new
+                </button>
+              ) : (
+                <button className="primary" disabled={busy || !name.trim()}>
+                  <Bookmark />
+                  {replacing ? 'Update scene' : 'Save scene'}
+                </button>
+              )}
             </div>
           </form>
         </Modal>
@@ -994,6 +1064,7 @@ function App({ session }: { session: Session }) {
               onClick={() =>
                 submit(async () => {
                   await update({ action: 'delete', id: deleting })
+                  if (deleting === source?.id) setSource(undefined)
                   toast('Scene deleted')
                 })
               }

@@ -128,6 +128,7 @@ export function PlaybackBar({ player, dashboard = false }: { player: ShowPlayer;
         {s.id && (
           <>
             <strong>{s.name}</strong>
+            {s.savedChanges && <span>Playing earlier version</span>}
             {s.automated && <span>Started by automation</span>}
             <span>
               {(s.index ?? 0) + 1} of {s.total} · {s.scene}

@@ -17,6 +17,12 @@ Open **Settings** with the gear icon to inspect controller capabilities, change 
 5. In **Preview**, edits stay on screen until you choose **Apply to lights**. Apply turns the segment on and sends the design once. To send edits as you make them, switch to **Live edit** over the house photo.
 6. Use **Turn off** or **Turn on** in the toolbar to switch power while keeping the controller’s last effect. The pause icon on the photo only pauses the preview simulation. Manual edits apply immediately without fading, while leaving WLED’s default transition setting intact. Use WLED’s own web interface for firmware configuration and hardware settings.
 
+### Edit a saved scene
+
+Open **My scenes** and select a saved pattern or effect. The editor shows its name above the save buttons. Choose **Update scene** to change the design or rename it. The scene stays in the same place in My scenes and remains pinned wherever you marked it as a favorite. Choose **Save as new** to keep both versions.
+
+If someone else changes the same scene while you edit, you can save your draft as a new scene or reopen the latest version in **My scenes**. Playlists keep their own copies of scenes. To use an updated scene in an existing playlist, replace that step with the new version from **Scenes**.
+
 ## Effect Library
 
 Open **Effects → Manage effects**. On a phone, the button sits below the house photo. You can also open **Color palette → Manage palettes** from the controls of an effect that uses palettes. Opening the library ends Live edit and leaves the lights as they are.
@@ -51,7 +57,9 @@ Use **Refresh from WLED** after changing firmware or custom palettes. The studio
 4. Press the play icon below the photo for a preview simulation. Drag the time slider to inspect a transition. The preview shows one pass on the timeline, with ticks at scene boundaries. Editing, previewing, importing, and saving leave your lights untouched.
 5. Choose **Save playlist** and then **Play on lights**. PixLlama checks every scene before applying the first one. Keep the server running—playback continues even when you close your browser or lock your phone. **Stop & turn off** cancels upcoming scenes and switches off the lights. If another app has taken control, PixLlama leaves its output alone. When a playlist finishes naturally, the final scene stays lit.
 
-PixLlama can store up to 32 playlists with up to 32 scenes each. Stop an active playlist before editing its saved copy. Manual lighting commands take over immediately. Before each next step, PixLlama checks for controller state changes, a new WLED playlist, or lost access and stops if it detects a conflict. A server restart also ends playback, leaving the last design lit.
+You can edit a playing or paused PixLlama playlist. Choose **Save for next play** to update the saved playlist without changing the lights. **Playing earlier version** means the current run keeps its original scenes, timing and repeats. The new version starts the next time you start the playlist. Stop playback before deleting the playlist.
+
+PixLlama can store up to 32 playlists with up to 32 scenes each. Manual lighting commands take over immediately. Before each next step, PixLlama checks for controller state changes, a new WLED playlist, or lost access and stops if it detects a conflict. A server restart also ends playback, leaving the last design lit.
 
 ### Automate playback
 

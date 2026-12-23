@@ -48,7 +48,7 @@ export async function lightOutput({
   function identifyScene(d) {
     if (!scene) return
     if (!d.info.live && !playing(d.state) && d.state.seg.length === 1 && scene.key === sceneKey(d))
-      return d.state.on ? scene.id : undefined
+      return d.state.on ? scene : undefined
     scene = undefined
   }
   try {
@@ -168,7 +168,7 @@ export async function lightOutput({
       )
         reject('WLED did not confirm these settings. Check the controller.', 502)
       if (run) run.last = runState({ ...d, state: result }, seg)
-      scene = sceneId && { id: sceneId, key: sceneKey({ ...d, state: result }) }
+      scene = sceneId && { id: sceneId, look, key: sceneKey({ ...d, state: result }) }
       await remember(null)
       return applied(d, d.effects[seg.fx], seg)
     }
@@ -218,7 +218,7 @@ export async function lightOutput({
     }
     await remember({ look, signature: signature(d, seg), count, off: false })
     if (run) run.last = runState({ ...d, state: { ...d.state, bri } }, seg)
-    scene = sceneId && { id: sceneId, key: sceneKey(d, seg) }
+    scene = sceneId && { id: sceneId, look, key: sceneKey(d, seg) }
     return applied(d, 'Custom pattern', seg)
   }
   function controllable(d) {

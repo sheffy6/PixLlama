@@ -545,6 +545,31 @@ input[type='range']::-moz-range-thumb {
   width: 17px;
   height: 17px;
 }
+.scene-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  gap: 9px;
+  margin-top: 20px;
+}
+.scene-dialog p {
+  overflow-wrap: anywhere;
+}
+.scene-actions p {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.scene-actions strong {
+  color: #e0d4ff;
+}
+.scene-actions button {
+  padding: 0 8px;
+  min-height: 44px;
+  gap: 5px;
+}
+.scene-actions svg.lucide {
+  width: 16px;
+}
 .colors {
   display: flex;
   gap: 7px;

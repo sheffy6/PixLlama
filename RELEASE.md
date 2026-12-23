@@ -1,7 +1,7 @@
-PixLlama v0.4.0 brings WLED effects to your house photo.
+PixLlama v0.4.1 makes saved scenes and playlists easier to edit.
 
-- Preview up to 160 compatible strip effects, saved scenes and playlists with the WLED 16.0.1 WebAssembly engine. Your 23 default effects and library choices stay in place.
-- Try controller palettes and simulated audio. Now playing continues to show your real LEDs.
-- Turn off **Settings → WLED previews** in any browser to use basic previews. The same panel includes the engine source and licenses.
+- Choose **Save for next play** while a PixLlama playlist is playing or paused. The current run keeps its original scenes, timing and repeats. Now playing tells you when an earlier version is running.
+- Open a pattern or effect in **My scenes** and choose **Update scene** to keep its place and favorites, or **Save as new** to make a copy. Existing playlist steps keep their own copies.
+- Home Screen shortcuts now have additional sizes of the Spectrum llama icon. If an old shortcut shows a letter, reopen PixLlama in Safari and add a fresh shortcut.
 
-The preview supports a single strip of up to 1,024 LEDs. Unsupported designs stay editable as **Live only**. See the [preview guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#effect-previews) and [engine notices](https://github.com/sheffy6/PixLlama/blob/main/engine/README.md).
+See the [editing guide](https://github.com/sheffy6/PixLlama/blob/main/docs/guide.md#edit-a-saved-scene).

@@ -23,6 +23,11 @@ try {
   const dest = join(dir, 'app'),
     alias = join(dir, 'current')
   await materialize(image, dest)
+  const manifest = JSON.parse(await readFile(join(dest, 'dist/assets/pixllama.webmanifest'), 'utf8'))
+  for (const { src } of manifest.icons) {
+    const original = await readFile(join('public/assets', src))
+    assert.ok(original.equals(await readFile(join(dest, 'dist/assets', src))), src)
+  }
   // Keep the matching source and notices available even on offline installs.
   for (const name of await readdir('public/assets/wled')) {
     const original = await readFile(join('public/assets/wled', name))

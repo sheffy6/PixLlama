@@ -183,6 +183,37 @@ test('overlapping presets import the base layer only, with palette checks before
   assert.equal(f.writes[0].seg.length, 1)
   await f.api('show', { action: 'stop' })
 })
+test('saving for next play leaves the current run, its timer and its repeats alone', async (t) => {
+  const f = await setup(t)
+  const original = { ...list, repeats: 0, cues: [{ ...cue, seconds: 50 }] }
+  const { id } = (await f.save(original)).playlists[0]
+  const first = await f.start(id)
+  const edited = { ...list, id, name: 'New show', cues: [{ ...cue, seconds: 25, name: 'New cue' }] }
+  const save = { revision: 1, action: 'savePlaylist', list: edited, forRun: first.runId }
+  await f.api('studio', { ...save, forRun: 'stale' }, 409)
+  const next = await f.api('studio', save)
+  assert.deepEqual(next.playlists, [edited])
+  assert.equal(f.writes.length, 1)
+  const current = await f.api('show')
+  assert.deepEqual(current, { ...first, savedChanges: true })
+  const again = await f.api('show', { action: 'skip', runId: first.runId, step: first.step })
+  assert.equal(again.scene, cue.name)
+  assert.equal(again.cycle, 2)
+  assert.equal(again.seconds, 50)
+  const paused = await f.api('show', { action: 'pause', runId: again.runId, step: again.step })
+  const saved = await f.api('studio', { ...save, revision: 2, list: { ...edited, name: 'Later' } })
+  assert.deepEqual(await f.api('show?timing=1'), paused)
+  await f.api('studio', { action: 'deletePlaylist', id, revision: 3, forRun: first.runId }, 409)
+  assert.equal(f.writes.length, 2)
+  await f.api('show', { action: 'stop', runId: first.runId })
+  const restarted = await f.start(id, saved.revision)
+  assert.equal(restarted.name, 'Later')
+  assert.equal(restarted.scene, 'New cue')
+  assert.equal(restarted.seconds, 25)
+  assert.equal(restarted.savedChanges, undefined)
+  await f.api('studio', { ...save, revision: saved.revision }, 409)
+})
+
 test('paired clients cannot overwrite an active playlist or stop a newer session with stale controls', async (t) => {
   const f = await setup(t)
   const { id } = (await f.save(list)).playlists[0]
@@ -402,6 +433,43 @@ test('Home refuses a resumed playlist or brightness change after an outside take
     assert.match(status.error, /outside/)
     assert.ok(!status.runId)
   }
+})
+
+test('scene updates preserve the selected ID, other scenes and playlist snapshots', async (t) => {
+  const f = await setup(t)
+  const create = { action: 'save', name: 'Roof', look: custom }
+  const {
+    scenes: [original],
+  } = await f.api('studio', { ...create, revision: 0 })
+  const {
+    scenes: [other],
+  } = await f.api('studio', { ...create, revision: 1 })
+  const before = await f.save(list, 2)
+  const update = {
+    action: 'updateScene',
+    id: original.id,
+    name: '  New roof  ',
+    revision: 3,
+    look: { ...custom, bri: 29 },
+  }
+  await f.api('studio', { ...update, id: 'missing' }, 404)
+  await f.api('studio', { ...update, name: ' ' }, 400)
+  await f.api('studio', { ...update, look: { ...custom, blocks: [] } }, 400)
+  const after = await f.api('studio', update)
+  assert.deepEqual(after.scenes, [other, { id: original.id, name: 'New roof', look: update.look }])
+  assert.deepEqual(after.playlists, before.playlists)
+  await f.api('studio', update, 409)
+  assert.deepEqual(JSON.parse(await readFile(f.dataDir + '/studio.json')), after)
+  assert.equal(f.writes.length, 0)
+  const { count, targetId } = await f.api('controller')
+  const play = { count, targetId, sceneId: original.id, quick: true, revision: after.revision }
+  await f.api('apply', play)
+  assert.equal((await f.api('controller')).scene, 'New roof')
+  assert.equal(f.device.state.bri, Math.round((29 * 255) / 100))
+  const writes = f.writes.length
+  await f.api('studio', { ...update, name: 'Next', look: custom, revision: after.revision })
+  assert.equal((await f.api('controller')).scene, undefined)
+  assert.equal(f.writes.length, writes)
 })
 
 test('quick picks use the saved scene and reject stale data and takeover of a running show', async (t) => {

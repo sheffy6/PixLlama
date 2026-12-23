@@ -206,6 +206,7 @@ export function PlaylistBuilder({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
+  useEffect(() => setNote(''), [player.status.runId])
   const [picker, setPicker] = useState(false)
   const [imports, setImports] = useState<Imported[]>()
   const [library, setLibrary] = useState(false)
@@ -227,6 +228,7 @@ export function PlaylistBuilder({
   const fading = previous && cue && !pixels(cue.look) && local < cue.fade && (local > 0 || playing)
   const full = cues.length >= 32
   const running = !!player.status.id
+  const active = running && player.status.id === list.id
   const count = controller?.count ?? 300
   const [prompt, setPrompt] = useState<{ message: string; action: string; accept: () => void }>()
   function confirmDiscard(accept: () => void) {
@@ -323,11 +325,13 @@ export function PlaylistBuilder({
     try {
       const next = await api<Studio>('studio', {
         revision: studio.revision,
-        ...(remove ? { action: 'deletePlaylist', id: list.id } : { action: 'savePlaylist', list }),
+        ...(remove
+          ? { action: 'deletePlaylist', id: list.id }
+          : { action: 'savePlaylist', list, forRun: active ? player.status.runId : undefined }),
       })
       save(next)
       load(next.playlists?.[0] ?? empty)
-      setNote(remove ? 'Playlist deleted' : 'Playlist saved')
+      setNote(remove ? 'Playlist deleted' : active ? 'Saved for next play.' : 'Playlist saved')
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -346,18 +350,22 @@ export function PlaylistBuilder({
     }
   }
   const photo = { layout, count, reverse: controller?.reverse, paused: true }
-  const active = running && player.status.id === list.id
-  const help = full
-    ? 'Maximum of 32 scenes reached.'
-    : !controller
-      ? 'Preview only · Connect WLED in Settings to play on lights.'
-      : running
-        ? 'Stop & turn off switches the lights off.'
-        : !list.name.trim() && cue
-          ? 'Name your playlist to save it.'
-          : dirty || !list.id
-            ? 'Save the playlist before playing on lights.'
-            : 'Playback continues when you close the app.'
+  const missing = !cue
+    ? 'Add a scene to save this playlist.'
+    : !list.name.trim()
+      ? 'Name your playlist to save it.'
+      : ''
+  function help() {
+    if (missing) return missing
+    if (active) {
+      if (!dirty) return 'No edits yet. You can save changes without stopping playback.'
+      return 'Edits apply the next time you start this playlist. The current run stays the same.'
+    }
+    if (running) return 'Stop the current playlist to play this one.'
+    if (!controller) return 'Preview only · Connect WLED in Settings to play on lights.'
+    if (dirty || !list.id) return 'Save the playlist before playing on lights.'
+    return 'Playback continues when you close the app.'
+  }
   return (
     <Modal title="Playlists" kind={'shows' + (library ? ' adding' : '')} close={exit}>
       {prompt && (
@@ -477,6 +485,8 @@ export function PlaylistBuilder({
                 <button
                   className="icon"
                   aria-label="Delete playlist"
+                  title={active ? 'Stop playback to delete this playlist.' : 'Delete playlist'}
+                  aria-description={active ? 'Stop playback to delete this playlist.' : undefined}
                   disabled={active || busy}
                   onClick={() =>
                     setPrompt({
@@ -563,7 +573,7 @@ export function PlaylistBuilder({
                 </div>
                 <div className="row between show-heading">
                   <h3>
-                    Timeline <small>{cues.length || ''}</small>
+                    Timeline <small>{full ? '32 of 32' : cues.length || ''}</small>
                   </h3>
                   <button
                     className="outline compact-add"
@@ -709,44 +719,45 @@ export function PlaylistBuilder({
                 back={() => setLibrary(false)}
               />
             </div>
-            <div className="show-footer">
-              <div>
+            <div className={'show-footer' + (active ? ' active-list' : '')}>
+              <div id="playlist-save-info">
                 {error ? (
                   <p role="alert">{error}</p>
                 ) : (
                   <small role="status">
-                    {player.failure || player.status.error || player.feedback ? (
-                      ''
-                    ) : note && !running ? (
+                    {note ? (
                       <span>
                         <Check />
                         {note}
                       </span>
                     ) : (
-                      help
+                      help()
                     )}
                   </small>
                 )}
               </div>
               <button
-                className="outline"
-                disabled={!dirty || busy || !cue || !list.name.trim() || active}
+                className={active ? 'primary' : 'outline'}
+                aria-describedby="playlist-save-info"
+                disabled={!dirty || busy || !!missing}
                 onClick={() => write()}
               >
                 <Save />
-                Save playlist
+                {active ? 'Save for next play' : 'Save playlist'}
               </button>
-              <button
-                className="primary"
-                disabled={!list.id || dirty || !controller || player.busy || busy || running}
-                onClick={() => {
-                  setPlaying(false)
-                  player.command(list.id)
-                }}
-              >
-                <Radio />
-                Play on lights
-              </button>
+              {!active && (
+                <button
+                  className="primary"
+                  disabled={!list.id || dirty || !controller || player.busy || busy || running}
+                  onClick={() => {
+                    setPlaying(false)
+                    player.command(list.id)
+                  }}
+                >
+                  <Radio />
+                  Play on lights
+                </button>
+              )}
             </div>
           </>
         )}
