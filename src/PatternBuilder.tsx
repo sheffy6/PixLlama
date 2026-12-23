@@ -1,8 +1,7 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
-  Bookmark,
   Check,
   Copy,
   GripVertical,
@@ -61,12 +60,20 @@ type Props = {
   pattern: Pattern
   count: number
   pitch?: number
-  save: () => void
+  sceneActions: ReactNode
   change: (next: Pattern) => void
   preview: (blocks: Block[] | null) => void
   compact?: boolean
 }
-export function PatternBuilder({ pattern, count, pitch, save, change, compact, preview }: Props) {
+export function PatternBuilder({
+  pattern,
+  count,
+  pitch,
+  sceneActions,
+  change,
+  compact,
+  preview,
+}: Props) {
   const [selection, select] = useState(0)
   const [unit, setUnit] = useState<Unit>('LEDs')
   const [draft, setDraft] = useState<string | null>(null)
@@ -431,10 +438,7 @@ export function PatternBuilder({ pattern, count, pitch, save, change, compact, p
           value={pattern.bri}
           change={(bri) => change({ ...pattern, bri })}
         />
-        <button className="outline save" onClick={save}>
-          <Bookmark />
-          Save scene
-        </button>
+        {sceneActions}
         <div className="pattern-output">
           {hint} · {count} LEDs
         </div>

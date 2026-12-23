@@ -38,6 +38,9 @@ id_*
 *.png
 !public/sample-house.png
 !public/apple-touch-icon.png
+!public/assets/icons/llama-180.png
+!public/assets/icons/llama-192.png
+!public/assets/icons/llama-512.png
 !public/favicon.png
 !docs/desktop.png
 !docs/iphone.png

@@ -20,7 +20,7 @@ npm run dev
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173) in your browser. A fresh install starts with a generated sample house and 300 simulated LEDs. **Offline** means no controller is connected—you can still try effects, upload a photo, edit the layout, and save scenes.
 
 1. Open **Effects**, choose **Upload photo**, and tap corners in wiring order. Start a **New run** wherever there’s an unlit gap.
-2. Try one of the 23 recommended effects or open **Patterns** to arrange colors and unlit gaps. **Save scene** stores the design and brightness.
+2. Try one of the 23 recommended effects or open **Patterns** to arrange colors and unlit gaps. **Save scene** stores the design and brightness. Reopen it in **My scenes** to [update it or save a copy](docs/guide.md#edit-a-saved-scene).
 3. Stay in **Preview** to experiment without touching your actual lights. The animation estimates the colors and movement you’ll see on your house.
 
 ## Home

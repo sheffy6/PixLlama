@@ -57,6 +57,30 @@ async function exercise(engine, options, phone) {
       const png = await response.body()
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size])
     }
+    const manifest = new URL(await page.locator('link[rel=manifest]').getAttribute('href'), f.url)
+    const metadata = await page.request.get(manifest.href)
+    assert.equal(metadata.headers()['content-type'], 'application/manifest+json')
+    const { icons, start_url } = await metadata.json()
+    assert.equal(start_url, '/')
+    assert.deepEqual(
+      icons.map((i) => i.sizes),
+      ['180x180', '192x192', '512x512'],
+    )
+    const touch = await page.locator('link[rel=apple-touch-icon]').getAttribute('href')
+    assert.equal(new URL(icons[0].src, manifest).pathname, touch)
+    for (const { src, sizes } of icons) {
+      const url = new URL(src, manifest)
+      const response = await page.request.get(url.href)
+      assert.match(response.headers()['cache-control'], /max-age=/)
+      const png = await response.body()
+      assert.equal(png[25], 2, 'opaque RGB artwork')
+      assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), sizes)
+      assert.deepEqual(png, await readFile('public' + url.pathname))
+    }
+    for (const path of ['/apple-touch-icon.png', '/apple-touch-icon-180x180-precomposed.png']) {
+      const fallback = await page.request.get(f.url + path)
+      assert.deepEqual(await fallback.body(), await readFile('public' + touch))
+    }
     await checkWidth()
     await button('Effects')
     await button('Pause preview')
@@ -115,7 +139,7 @@ async function exercise(engine, options, phone) {
     await click(find('Save scene', modal))
     await modal.waitFor({ state: 'hidden' })
     await button('My scenes')
-    await click(page.getByText('Ice roof', { exact: true }))
+    await button('Ice roof Twinklefox')
     await button('Upload photo')
     await page.locator('input[type=file]').setInputFiles({
       name: 'local-photo.png',

@@ -30,6 +30,7 @@ const mime = {
   '.css': 'text/css',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
   '.wasm': 'application/wasm',
   '.tgz': 'application/gzip',
@@ -131,19 +132,30 @@ export async function createStudio({
     } else if (update.action === 'library') {
       if (!validVisibility(update.library)) fail(400, 'Check the Effect Library settings.')
       next.library = update.library
-    } else if (update.action === 'save') {
-      const { name, look } = update
+    } else if (update.action === 'save' || update.action === 'updateScene') {
+      const { name, look, id } = update
       if (typeof name !== 'string' || !name.trim() || name.length > 50 || !validLook(look))
         fail(400, 'Check your scene settings.')
-      if (project.scenes.length >= 200)
-        fail(400, 'Scene limit reached (200). Delete a scene to make room.')
-      next.scenes = [{ id: randomUUID(), name: name.trim(), look }, ...project.scenes]
+      if (update.action === 'updateScene') {
+        const index = project.scenes.findIndex((s) => s.id === id)
+        if (index < 0) fail(404, 'This scene was removed. Save your edits as a new scene.')
+        next.scenes = project.scenes.with(index, { id, name: name.trim(), look })
+      } else {
+        if (project.scenes.length >= 200)
+          fail(400, 'Scene limit reached (200). Delete a scene to make room.')
+        next.scenes = [{ id: randomUUID(), name: name.trim(), look }, ...project.scenes]
+      }
     } else if (update.action === 'delete') {
       next.scenes = project.scenes.filter((s) => s.id !== update.id)
     } else if (['savePlaylist', 'deletePlaylist'].includes(update.action)) {
-      const running = active.player.status().id
-      if (running && running === (update.action === 'deletePlaylist' ? update.id : update.list?.id))
-        fail(409, 'Stop this playlist before changing it.')
+      const running = active.player.status()
+      if (update.action === 'deletePlaylist') {
+        if (running.id && running.id === update.id) fail(409, 'Stop this playlist before deleting it.')
+      } else if (running.id && running.id === update.list?.id && update.forRun !== running.runId) {
+        fail(409, 'Playback changed. Check the current playlist and save again for next play.')
+      }
+      // editShows replaces the saved entry. The player keeps the original
+      // list for every cue and repeat until this run ends.
       next.playlists = editShows(project.playlists, update)
     } else fail(400, 'Unknown action.')
     saving = true
@@ -348,7 +360,7 @@ export async function createStudio({
       if (d.info.live) effect = 'Real-time input'
       else if (d.state.seg.length > 1) effect = d.state.seg.length + ' segments'
       else if (first?.frz) effect = output.owns(d) ? 'Custom pattern' : 'Frozen segment'
-      const sceneId = output.identifyScene(d)
+      const scene = output.identifyScene(d)
       return {
         ...details(d),
         feedStatus: peek.status(count),
@@ -357,7 +369,7 @@ export async function createStudio({
         count,
         segments: d.state.seg.length,
         effect: typeof effect === 'string' ? effect : 'WLED output',
-        scene: sceneId && project.scenes.find((s) => s.id === sceneId)?.name,
+        scene: scene && project.scenes.find((s) => s.id === scene.id && s.look === scene.look)?.name,
         brightness: d.state.on ? d.state.bri : 0,
         on: d.state.on,
         reverse: !!first?.rev,
@@ -374,7 +386,8 @@ export async function createStudio({
         return output.observe(d)
       },
     })
-    return { output, read, describe, peek, wled, library, targetId, player: createPlayer(output) }
+    const player = createPlayer(output, (list) => project.playlists?.includes(list))
+    return { output, read, describe, peek, wled, library, targetId, player }
   }
   let active = await target(setup.initial)
   let changing = false
@@ -771,13 +784,21 @@ export async function createStudio({
       }
       if (vite) return vite.middlewares(req, res)
       if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Method not allowed.')
-      const file = resolve(dist, path === '/' ? 'index.html' : '.' + path)
+      const icon = /^\/apple-touch-icon(?:-180x180)?(?:-precomposed)?\.png$/.test(path)
+      const file = resolve(
+        dist,
+        path === '/' ? 'index.html' : icon ? 'apple-touch-icon.png' : '.' + path,
+      )
       const type = mime[extname(file)]
       if (!file.startsWith(dist + sep) || !type) fail(404, 'File not found.')
       const bytes = await readFile(file).catch(() =>
         fail(404, 'File not found. Run npm run build first.'),
       )
+      // Home Screen icon fetches can outlive the tab. Cache only public artwork.
+      if (icon || /^\/assets\/icons\/llama-(180|192|512)\.png$/.test(path))
+        res.setHeader('Cache-Control', 'private, max-age=86400')
       res.writeHead(200, {
+        'Content-Length': bytes.length,
         'Content-Type': type,
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy':

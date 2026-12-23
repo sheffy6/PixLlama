@@ -226,7 +226,7 @@ export async function paletteBank(ids, page) {
 
 // One server-owned timer per controller. Each step is serialized with normal
 // commands, and a stop invalidates even a step waiting on a status read.
-export function createPlayer(output) {
+export function createPlayer(output, isSavedVersion = () => true) {
   let current = null,
     error = ''
   function stop() {
@@ -250,6 +250,7 @@ export function createPlayer(output) {
     const next = nextIndex(current)
     return {
       runId: current.runId,
+      ...(!isSavedVersion(list) && { savedChanges: true }),
       automated: current.automated,
       stopping: !!current.stopping,
       id: list.id,

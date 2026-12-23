@@ -414,6 +414,7 @@ dialog.shows {
 .show-status strong,
 .show-status span {
   display: block;
+  overflow-wrap: anywhere;
   font-size: 14px;
 }
 .show-status span {
@@ -450,7 +451,7 @@ dialog.shows {
 .shows:has(.show-confirm) {
   overflow: hidden;
 }
-.shows:has(.show-status) .show-footer {
+.shows:has(.show-status) .show-footer:not(.active-list) {
   position: static;
 }
 .show-confirm {
@@ -687,6 +688,9 @@ dialog.shows {
   .show-footer > div {
     grid-column: 1/-1;
   }
+  .show-footer.active-list {
+    grid-template-columns: 1fr;
+  }
   .show-footer small {
     font-size: 12px;
   }
@@ -788,5 +792,28 @@ dialog.shows {
   .show-status span {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .shows .show-status.row:has(.outline) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .shows .show-status.row .outline {
+    grid-column: auto;
+    font-size: 13px;
+  }
+  .shows .show-status.row > svg {
+    display: none;
+  }
+}
+@media (min-height: 540px) {
+  .shows:has(.active-list) {
+    scroll-padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  }
+  .show-footer.active-list {
+    position: sticky;
+  }
+}
+@media (max-height: 539px) {
+  .show-footer.active-list {
+    position: static;
   }
 }

@@ -6,7 +6,6 @@ import {
   Sun,
   Gauge,
   Sparkles,
-  Bookmark,
   RotateCcw,
   SlidersHorizontal,
   LibraryBig,
@@ -136,14 +135,14 @@ export function Settings({
   bank,
   look,
   setLook,
-  save,
+  sceneActions,
   openPalette,
 }: {
   look: Look
   effect: Effect
   bank: Palette[]
   setLook: (l: Look) => void
-  save: () => void
+  sceneActions: ReactNode
   openPalette: () => void
 }) {
   const meta = effect.meta
@@ -257,10 +256,7 @@ export function Settings({
         )}
         {look.options && meta && <NativeOptions look={look} labels={meta.labels} change={setLook} />}
       </div>
-      <button className="outline save" onClick={save}>
-        <Bookmark />
-        Save scene
-      </button>
+      {sceneActions}
     </aside>
   )
 }

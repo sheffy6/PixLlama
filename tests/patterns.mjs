@@ -87,6 +87,60 @@ async function exercise(engine, phone) {
     await press(page.getByText('My roof', { exact: true }))
     await btn('Group 2, #12ABCD, 9 LEDs').waitFor()
     assert.equal(await page.getByRole('slider', { name: 'Brightness' }).inputValue(), '41')
+    await tap('One more LED')
+    await screenshot('actions')
+    await tap('Update scene')
+    assert.equal(await modal.getByRole('textbox').inputValue(), 'My roof')
+    await modal.getByRole('textbox').fill('Roof lights')
+    await press(modal.getByRole('button', { name: 'Update scene' }))
+    await modal.waitFor({ state: 'hidden' })
+    await tap('My scenes')
+    assert.equal(await page.locator('.tile.scene').count(), 1)
+    await press(page.locator('.tile.scene strong').getByText('Roof lights'))
+    await btn('Group 1, Gold, 10 LEDs').waitFor()
+    await tap('One fewer LED')
+    await tap('Save as new')
+    await modal.getByRole('textbox').fill('Second roof')
+    await press(modal.getByRole('button', { name: 'Save scene' }))
+    await modal.waitFor({ state: 'hidden' })
+    await page.reload()
+    await page.locator('.status.online').waitFor()
+    await tap('My scenes')
+    await page.locator('.tile.scene').nth(1).waitFor()
+    assert.deepEqual(await page.locator('.tile.scene strong').allTextContents(), [
+      'Second roof',
+      'Roof lights',
+    ])
+    await press(page.getByText('Second roof', { exact: true }))
+    await btn('Group 1, Gold, 9 LEDs').waitFor()
+    // Another browser edits the same scene while this one has the dialog open.
+    await tap('Update scene')
+    const headers = { 'X-PixLlama': 'studio' }
+    const url = f.url + '/api/studio'
+    const project = async () => (await page.request.get(url, { headers })).json()
+    const before = await project()
+    const other = await page.request.post(url, {
+      headers,
+      data: {
+        ...before.scenes[0],
+        action: 'updateScene',
+        name: 'Other browser',
+        revision: before.revision,
+      },
+    })
+    assert.ok(other.ok())
+    await press(modal.getByRole('button', { name: 'Update scene' }))
+    await modal.getByText(/Another device changed/).waitFor()
+    await press(modal.getByRole('button', { name: 'Save as new' }))
+    assert.equal(await modal.getByRole('textbox').inputValue(), '')
+    assert.equal((await project()).scenes.length, 2)
+    await modal.getByRole('textbox').fill('My draft')
+    await press(modal.getByRole('button', { name: 'Save scene' }))
+    await modal.waitFor({ state: 'hidden' })
+    assert.deepEqual(
+      (await project()).scenes.map((s) => s.name),
+      ['My draft', 'Other browser', 'Roof lights'],
+    )
     assert.equal(f.writes.length, 0)
     await apply('Live edit')
     assert.equal(f.lamps[9], '12abcd')

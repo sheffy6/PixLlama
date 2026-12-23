@@ -52,6 +52,7 @@ export type Layout = { photo: string | null; paths: Point[][]; shade: number; pi
 export type Cue = { name: string; look: Design; seconds: number; fade: number }
 export type Show = { id?: string; name: string; repeats: number; cues: Cue[] }
 export type ShowStatus = {
+  savedChanges?: boolean
   step?: number
   ready?: boolean
   paused?: boolean
@@ -178,6 +179,6 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   })
   if (res.status === 401 && path !== 'session') unpaired()
   const value = await res.json()
-  if (!res.ok) throw new Error(value.error)
+  if (!res.ok) throw Object.assign(new Error(value.error), { status: res.status })
   return value
 }
