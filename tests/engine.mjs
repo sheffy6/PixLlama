@@ -16,16 +16,61 @@ for (const engine of [chromium, webkit]) {
   const click = (name, scope) => press(button(name, scope))
   const dialog = page.locator('dialog')
   const preview = page.locator('.preview canvas[data-renderer="wled"]')
-  const snapshot = async () => preview.evaluate((c) => c.toDataURL())
   const set = (name, scope = dialog) => press(scope.getByRole('switch', { name, exact: true }))
-  async function moving() {
-    await preview.waitFor()
-    const before = await snapshot()
-    await page.waitForFunction(
-      (data) => document.querySelector('.preview canvas[data-renderer="wled"]')?.toDataURL() !== data,
-      before,
-    )
-    await preview.waitFor()
+  async function moving({ pauseAndResume = false } = {}) {
+    // Selecting a tile scrolls the phone back to the house. The renderer
+    // suspends offscreen and a resize can briefly clear the old effect.
+    await preview.scrollIntoViewIfNeeded()
+    const sample = await preview.evaluateHandle((canvas) => {
+      const ctx = canvas.getContext('2d')
+      let last, changes, repeats
+      return (paused) => {
+        if (!canvas.isConnected || canvas.dataset.renderer !== 'wled')
+          throw new Error('Lost the WLED preview canvas')
+        const { width, height } = canvas
+        const pixels =
+          width && height && new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer)
+        if (!pixels || !pixels.some(Boolean)) {
+          last = undefined
+          return false
+        }
+        if (!last || last.width !== width || last.height !== height) {
+          changes = 0
+          repeats = 0
+        } else if (pixels.some((value, i) => value !== last.pixels[i])) {
+          changes++
+          repeats = 0
+        } else repeats++
+        last = { width, height, pixels }
+        // Six matching polls span at least 250 ms. Allow in-flight worker
+        // frames to drain, then compare Play against the actual frozen pixels.
+        if (paused) {
+          changes = 0
+          return repeats >= 6
+        }
+        // A single change could just be the new effect's first paint.
+        return changes >= 2
+      }
+    })
+    async function check(paused) {
+      await button(paused ? 'Play preview' : 'Pause preview').waitFor()
+      await page.waitForFunction(
+        ({ sample, paused }) => sample(paused),
+        { sample, paused },
+        { polling: 50 },
+      )
+    }
+    try {
+      await check(false)
+      if (pauseAndResume) {
+        await click('Pause preview')
+        await check(true)
+        await click('Play preview')
+        await check(false)
+      }
+    } finally {
+      await sample.dispose()
+    }
   }
   try {
     f.device.effects[67] = 'Colorwaves'
@@ -69,14 +114,8 @@ for (const engine of [chromium, webkit]) {
       .first()
       .waitFor()
     await select('Colorwaves')
-    await moving()
-    await click('Pause preview')
-    await page.waitForTimeout(200)
-    const frozen = await snapshot()
-    await page.waitForTimeout(230)
-    assert.equal((await snapshot()) === frozen, true)
-    await click('Play preview')
-    await moving()
+    await page.getByRole('button', { name: 'Colorwaves', exact: true, pressed: true }).waitFor()
+    await moving({ pauseAndResume: true })
     await click('Expand preview')
     await dialog.locator('canvas[data-renderer="wled"]').waitFor()
     await click('Shrink preview')
