@@ -63,6 +63,17 @@ You can edit a playing or paused PixLlama playlist. Choose **Save for next play*
 
 PixLlama can store up to 32 playlists with up to 32 scenes each. Manual lighting commands take over immediately. Before each next step, PixLlama checks for controller state changes, a new WLED playlist, or lost access and stops if it detects a conflict. A server restart also ends playback, leaving the last design lit.
 
+### Recover a playlist draft
+
+If another device saves while you edit, PixLlama checks the latest studio when you try to save or delete. Your draft stays open. If the check fails, choose **Retry refresh**. This only reads the latest data. Keep the editor open until you save or discard your draft.
+
+- If the change was elsewhere, review your draft and save again. This also works for new playlists and imports. To retry a deletion, choose **Delete playlist** and confirm again.
+- If someone changed this playlist, choose **Save as copy** to keep both versions, or **Keep editing** to continue working on your draft. To use the other version, choose **Reload latest** and confirm **Discard**. You can then edit or delete the latest version.
+- If someone deleted the playlist, **Save as new** gives your draft a new playlist ID.
+- If playback changed, check which playlist is running. Choose **Save for next play** to leave the current run unchanged. A playing or paused playlist must be stopped before you can delete it.
+
+PixLlama never merges scenes or retries a save or deletion automatically. Checking for changes leaves the lights alone.
+
 ### Automate playback
 
 Open **Settings → Automation** to connect a local client over HTTPS. The playback bar shows which scene is running and labels playlists started by automation. See [Playlist automation](automation.md) for API commands and a short Home Assistant trial.

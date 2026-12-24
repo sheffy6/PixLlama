@@ -31,8 +31,11 @@ export function useShowPlayer(
       misses.current = 0
       setStale(false)
       setStatus((old) => (JSON.stringify(old) === JSON.stringify(data) ? old : data))
+      return true
     } catch {
-      if (serial.current === ticket && ++misses.current >= 2) setStale(true)
+      if (serial.current !== ticket) return
+      if (++misses.current >= 2) setStale(true)
+      return false
     }
   }, [])
   useEffect(() => {
@@ -101,6 +104,7 @@ export function useShowPlayer(
     failure,
     feedback,
     stale,
+    refreshStatus: poll,
     command,
   }
 }

@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { effects, validLook, paletteColors, nativeOptions } from './src/catalog.mjs'
 import { savedId } from './playlists.mjs'
 
-function fail(message, status = 400) {
-  throw Object.assign(new Error(message), { status })
+function fail(message, status = 400, apiCode) {
+  throw Object.assign(new Error(message), { status, apiCode })
 }
 function title(name) {
   if (typeof name !== 'string' || !name.trim() || name.length > 50)
@@ -49,11 +49,12 @@ function snapshot({ name, look, seconds, fade } = {}) {
 
 export function editShows(shows = [], update) {
   if (update.action === 'deletePlaylist') {
-    if (!shows.some((s) => s.id === update.id)) fail('Playlist unavailable.', 404)
+    if (!shows.some((s) => s.id === update.id)) fail('Playlist unavailable.', 404, 'PLAYLIST_NOT_FOUND')
     return shows.filter((s) => s.id !== update.id)
   }
   const { id, name, repeats, cues } = update.list || {}
-  if (id !== undefined && !shows.some((s) => s.id === id)) fail('Playlist unavailable.', 404)
+  if (id !== undefined && !shows.some((s) => s.id === id))
+    fail('Playlist unavailable.', 404, 'PLAYLIST_NOT_FOUND')
   if (!id && shows.length >= 32) fail('Playlist limit reached (32). Delete a playlist to make room.')
   if (
     !Number.isInteger(repeats) ||

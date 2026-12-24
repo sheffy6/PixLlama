@@ -384,6 +384,15 @@ dialog.shows.collection {
 .show-footer > div {
   flex: 1;
 }
+.show-footer .show-resolution {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.show-resolution button {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
 .show-footer small {
   display: block;
 }

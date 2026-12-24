@@ -37,8 +37,8 @@ const mime = {
   '.txt': 'text/plain; charset=utf-8',
   '.tsv': 'text/plain; charset=utf-8',
 }
-const fail = (status, message) => {
-  throw Object.assign(new Error(message), { status })
+const fail = (status, message, apiCode) => {
+  throw Object.assign(new Error(message), { status, apiCode })
 }
 async function body(req, limit = 16384) {
   if (!req.headers['content-type']?.startsWith('application/json')) fail(415, 'JSON required.')
@@ -124,7 +124,11 @@ export async function createStudio({
   let saving = false
   async function save(update) {
     if (saving || update.revision !== project.revision)
-      fail(409, 'Changes were saved on another device. Refresh and try again.')
+      fail(
+        409,
+        'Changes were saved on another device. Refresh and try again.',
+        saving ? 'STUDIO_BUSY' : 'STALE_REVISION',
+      )
     const next = { ...project, revision: project.revision + 1 }
     if (update.action === 'layout') {
       if (!validateLayout(update.layout)) fail(400, 'Check the photo and finish tracing each run.')
@@ -150,9 +154,14 @@ export async function createStudio({
     } else if (['savePlaylist', 'deletePlaylist'].includes(update.action)) {
       const running = active.player.status()
       if (update.action === 'deletePlaylist') {
-        if (running.id && running.id === update.id) fail(409, 'Stop this playlist before deleting it.')
+        if (running.id && running.id === update.id)
+          fail(409, 'Stop this playlist before deleting it.', 'PLAYLIST_ACTIVE')
       } else if (running.id && running.id === update.list?.id && update.forRun !== running.runId) {
-        fail(409, 'Playback changed. Check the current playlist and save again for next play.')
+        fail(
+          409,
+          'Playback changed. Check the current playlist and save again for next play.',
+          'PLAYBACK_CHANGED',
+        )
       }
       // editShows replaces the saved entry. The player keeps the original
       // list for every cue and repeat until this run ends.
@@ -503,7 +512,8 @@ export async function createStudio({
         if (req.method === 'POST') {
           const command = await body(req, 1024)
           check()
-          if (saving && command?.action === 'start') fail(409, 'The studio is saving. Try again.')
+          if (saving && command?.action === 'start')
+            fail(409, 'The studio is saving. Try again.', 'STUDIO_BUSY')
           const result = await control(selected.player, project.playlists, command, check)
           check()
           return json({ ...playback(selected.player, project.playlists), ...result })
@@ -756,7 +766,11 @@ export async function createStudio({
               fail(400, 'Select a connected controller first.')
             const list = project.playlists?.find((s) => s.id === id)
             if (!list || revision !== project.revision || saving)
-              fail(409, 'Refresh to play the latest saved playlist.')
+              fail(
+                409,
+                'Refresh to play the latest saved playlist.',
+                saving ? 'STUDIO_BUSY' : !list ? 'PLAYLIST_NOT_FOUND' : 'STALE_REVISION',
+              )
             return json(await player.start(list, count, check))
           }
         }
@@ -810,7 +824,10 @@ export async function createStudio({
     } catch (e) {
       if (!e.status) console.error(e.message)
       json(
-        { error: e.status ? e.message : 'Server error. Check that PixLlama is running.' },
+        {
+          error: e.status ? e.message : 'Server error. Check that PixLlama is running.',
+          code: e.apiCode,
+        },
         e.status || 500,
       )
     } finally {
