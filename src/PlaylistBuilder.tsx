@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,6 +23,7 @@ import { reordered, useGroupDrag } from './useGroupDrag'
 import { nativePattern } from './pattern.mjs'
 import {
   api,
+  ApiError,
   type Studio,
   type Controller,
   type Design,
@@ -35,6 +36,29 @@ import './shows.css'
 
 type Entry = { name: string; look: Design }
 type Imported = { source: number; list: Show; skipped: string[]; notes: string[] }
+type Draft = Omit<Show, 'id'>
+type Mutation = 'save' | 'copy' | 'delete'
+type Refresh = Mutation | 'PLAYBACK_CHANGED' | 'PLAYLIST_ACTIVE'
+type Recovery = { reason: Refresh; failed?: boolean }
+
+function playbackConflict(reason: Refresh | 'reload') {
+  return reason === 'PLAYBACK_CHANGED' || reason === 'PLAYLIST_ACTIVE'
+}
+
+// Snapshot the saved JSON independently of both the editable cues and future
+// studio responses. Object key order is immaterial, cue and color order matter.
+function snapshot(list: Show) {
+  return JSON.stringify(list, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  )
+}
+
 export type PlaylistView = 'playlists' | 'playlistEditor' | 'playlistImport'
 type Props = {
   view: PlaylistView
@@ -215,7 +239,16 @@ export function PlaylistBuilder({
   const saved = studio.playlists ?? []
   const editing = view === 'playlistEditor'
   const browsing = view === 'playlists'
-  const [list, setList] = useState<Show>(empty)
+  const [list, setList] = useState<Draft>(empty)
+  const [baseline, setBaseline] = useState<Readonly<{ id: string; content: string }>>()
+  const id = baseline?.id
+  const latest = saved.find((s) => s.id === id)
+  const conflict = useMemo(
+    () => !!baseline && (!latest || snapshot(latest) !== baseline.content),
+    [baseline, latest],
+  )
+  const [recovery, setRecovery] = useState<Recovery>()
+  const retry = recovery?.failed ? recovery.reason : undefined
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -231,6 +264,11 @@ export function PlaylistBuilder({
   const length = total(cues)
   const editor = useRef<HTMLDivElement>(null)
   const navigation = useRef<HTMLButtonElement>(null)
+  const title = useRef<HTMLInputElement>(null)
+  const footer = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (editing && (conflict || recovery)) footer.current?.scrollIntoView({ block: 'nearest' })
+  }, [editing, conflict, recovery])
   useLayoutEffect(() => {
     const dialog = editor.current?.closest('dialog')
     if (dialog) dialog.scrollTop = 0
@@ -247,29 +285,36 @@ export function PlaylistBuilder({
   const fading = previous && cue && !pixels(cue.look) && local < cue.fade && (local > 0 || playing)
   const full = cues.length >= 32
   const running = !!player.status.id
-  const active = running && player.status.id === list.id
+  const active = running && player.status.id === id
   const count = controller?.count ?? 300
-  const [prompt, setPrompt] = useState<{ message: string; action: string; accept: () => void }>()
-  function confirmDiscard(accept: () => void) {
-    if (dirty) setPrompt({ message: 'Discard unsaved playlist changes?', action: 'Discard', accept })
-    else accept()
+  const [prompt, setPrompt] = useState<'delete' | 'reload' | 'close' | 'browse'>()
+  const promptMessage =
+    prompt === 'delete' ? 'Delete “' + list.name + '”?' : 'Discard unsaved playlist changes?'
+  function confirmDiscard(action: 'close' | 'browse') {
+    if (dirty) setPrompt(action)
+    else if (action === 'close') close()
+    else browse()
   }
   function exit() {
     if (busy) return
     setPlaying(false)
     if (prompt) setPrompt(undefined)
     else if (library) setLibrary(false)
-    else confirmDiscard(close)
+    else confirmDiscard('close')
   }
   function browse(message = '') {
     setPlaying(false)
     setDirty(false)
+    setRecovery(undefined)
     setNote(message)
     setError('')
     navigate('playlists')
   }
   function load(next: Show, imported = false) {
-    setList(next)
+    const { id, ...draft } = next
+    setBaseline(id && !imported ? { id, content: snapshot(next) } : undefined)
+    setList(draft)
+    setRecovery(undefined)
     setTime(0)
     setPass(1)
     setPlaying(false)
@@ -278,7 +323,7 @@ export function PlaylistBuilder({
     setError('')
     setNote(imported ? 'Imported copy · Save to keep it.' : '')
   }
-  function edit(next: Partial<Show>) {
+  function edit(next: Partial<Draft>) {
     setDirty(true)
     setNote('')
     setError('')
@@ -340,28 +385,66 @@ export function PlaylistBuilder({
     }, 50)
     return () => clearInterval(timer)
   }, [playing, length, list.repeats])
-  async function write(remove = false) {
-    if (busy) return
+  // A refresh is always read-only. Only a confirmed reload may replace the
+  // draft, even if a previous refresh failed or the user has kept editing.
+  async function refresh(reason: Refresh | 'reload') {
     setBusy(true)
     setPlaying(false)
     setError('')
     try {
+      if (playbackConflict(reason)) {
+        setRecovery({ reason, failed: !(await player.refreshStatus()) })
+        return
+      }
+      const next = await api<Studio>('studio')
+      save(next)
+      const target = next.playlists?.find((s) => s.id === id)
+      if (reason === 'reload' && target) {
+        load(target)
+        setNote('Latest playlist loaded')
+        return
+      }
+      setRecovery({ reason: reason === 'reload' ? 'save' : reason })
+    } catch {
+      // Retrying a read never carries forward permission to discard edits.
+      setRecovery({ reason: reason === 'reload' ? 'save' : reason, failed: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function write(action: Mutation) {
+    const remove = action === 'delete'
+    const copy = action === 'copy'
+    if (busy || retry || (!copy && conflict) || (remove && (!id || active))) return
+    setBusy(true)
+    setPlaying(false)
+    setError('')
+    setRecovery(undefined)
+    try {
       const next = await api<Studio>('studio', {
         revision: studio.revision,
         ...(remove
-          ? { action: 'deletePlaylist', id: list.id }
-          : { action: 'savePlaylist', list, forRun: active ? player.status.runId : undefined }),
+          ? { action: 'deletePlaylist', id }
+          : {
+              action: 'savePlaylist',
+              list: copy || !id ? list : { ...list, id },
+              forRun: !copy && active ? player.status.runId : undefined,
+            }),
       })
       save(next)
       if (remove) {
-        setList(empty)
+        setBaseline(undefined)
         browse('Playlist deleted')
       } else {
         load(next.playlists?.[0] ?? empty)
-        setNote(active ? 'Saved for next play.' : 'Playlist saved')
+        setNote(active && !copy ? 'Saved for next play.' : 'Playlist saved')
       }
     } catch (e) {
-      setError((e as Error).message)
+      const code = e instanceof ApiError ? e.code : undefined
+      if (code === 'PLAYBACK_CHANGED' || code === 'PLAYLIST_ACTIVE') await refresh(code)
+      else if (code === 'STALE_REVISION' || code === 'STUDIO_BUSY' || code === 'PLAYLIST_NOT_FOUND')
+        await refresh(action)
+      else setError((e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -385,6 +468,22 @@ export function PlaylistBuilder({
     : !list.name.trim()
       ? 'Name your playlist to save it.'
       : ''
+  function warning() {
+    if (error) return error
+    if (retry)
+      return playbackConflict(retry)
+        ? 'Couldn’t check playback. Your draft is safe.'
+        : 'Couldn’t refresh the studio. Your draft is safe.'
+    if (recovery?.reason === 'copy') return 'The studio changed again. Review your draft and save again.'
+    if (conflict || !recovery) return ''
+    if (recovery.reason === 'PLAYLIST_ACTIVE' && active) return 'Stop this playlist before deleting it.'
+    if (playbackConflict(recovery.reason))
+      return 'Playback changed. Check the current playlist before trying again.'
+    if (recovery.reason === 'delete')
+      return 'Studio refreshed. Review the playlist and confirm deletion again.'
+    return 'Studio refreshed. Review your draft and save again.'
+  }
+  const alert = warning()
   function help() {
     if (missing) return missing
     if (active) {
@@ -393,26 +492,20 @@ export function PlaylistBuilder({
     }
     if (running) return 'Stop the current playlist to play this one.'
     if (!controller) return 'Preview only · Connect WLED in Settings to play on lights.'
-    if (dirty || !list.id) return 'Save the playlist before playing on lights.'
+    if (dirty || !id) return 'Save the playlist before playing on lights.'
     return 'Playback continues when you close the app.'
   }
   return (
     <Modal
       title={
-        browsing
-          ? 'Playlists'
-          : editing
-            ? list.id
-              ? 'Edit playlist'
-              : 'New playlist'
-            : 'Import from WLED'
+        browsing ? 'Playlists' : editing ? (id ? 'Edit playlist' : 'New playlist') : 'Import from WLED'
       }
       kind={'shows' + (editing ? '' : ' collection') + (library ? ' adding' : '')}
       close={exit}
     >
       {prompt && (
-        <div role="alertdialog" aria-label={prompt.message} className="show-confirm">
-          <h3>{prompt.message}</h3>
+        <div role="alertdialog" aria-label={promptMessage} className="show-confirm">
+          <h3>{promptMessage}</h3>
           <div className="row">
             <button className="outline" autoFocus onClick={() => setPrompt(undefined)}>
               Cancel
@@ -421,10 +514,13 @@ export function PlaylistBuilder({
               className="danger"
               onClick={() => {
                 setPrompt(undefined)
-                prompt.accept()
+                if (prompt === 'delete') void write('delete')
+                else if (prompt === 'reload') void refresh('reload')
+                else if (prompt === 'browse') browse()
+                else close()
               }}
             >
-              {prompt.action}
+              {prompt === 'delete' ? 'Delete playlist' : 'Discard'}
             </button>
           </div>
         </div>
@@ -438,26 +534,20 @@ export function PlaylistBuilder({
               disabled={busy}
               onClick={() => {
                 setPlaying(false)
-                confirmDiscard(() => browse())
+                confirmDiscard('browse')
               }}
             >
               <ArrowLeft />
               All playlists
             </button>
-            {editing && list.id && (
+            {editing && id && (
               <button
                 className="icon"
                 aria-label="Delete playlist"
                 title={active ? 'Stop playback to delete this playlist.' : 'Delete playlist'}
                 aria-description={active ? 'Stop playback to delete this playlist.' : undefined}
-                disabled={active || busy}
-                onClick={() =>
-                  setPrompt({
-                    message: 'Delete “' + list.name + '”?',
-                    action: 'Delete playlist',
-                    accept: () => write(true),
-                  })
-                }
+                disabled={active || busy || conflict || !!retry}
+                onClick={() => setPrompt('delete')}
               >
                 <Trash2 />
               </button>
@@ -492,7 +582,7 @@ export function PlaylistBuilder({
               return (
                 <button
                   key={s.id}
-                  ref={s.id === list.id ? navigation : undefined}
+                  ref={s.id === id ? navigation : undefined}
                   className="saved-show"
                   aria-label={'Open playlist ' + s.name}
                   aria-describedby={'show-details-' + i}
@@ -548,6 +638,7 @@ export function PlaylistBuilder({
               <div className="show-editor">
                 <div className="show-fields row">
                   <input
+                    ref={title}
                     type="text"
                     placeholder="Playlist name"
                     aria-label="Playlist name"
@@ -763,11 +854,18 @@ export function PlaylistBuilder({
                 back={() => setLibrary(false)}
               />
             </div>
-            <div className={'show-footer' + (active ? ' active-list' : '')}>
+            <div ref={footer} className={'show-footer' + (active ? ' active-list' : '')}>
               <div id="playlist-save-info">
-                {error ? (
-                  <p role="alert">{error}</p>
-                ) : (
+                {conflict && (
+                  <p role="alert">
+                    {latest
+                      ? 'This playlist changed on another device. Save a copy to keep both versions.'
+                      : 'This playlist was deleted on another device. Save your draft as a new playlist.'}
+                  </p>
+                )}
+                {alert && <p role="alert">{alert}</p>}
+                {!retry && (alert || conflict) && missing && <small>{missing}</small>}
+                {!alert && !conflict && (
                   <small role="status">
                     {note ? (
                       <span>
@@ -780,27 +878,54 @@ export function PlaylistBuilder({
                   </small>
                 )}
               </div>
-              <button
-                className={active ? 'primary' : 'outline'}
-                aria-describedby="playlist-save-info"
-                disabled={!dirty || busy || !!missing}
-                onClick={() => write()}
-              >
-                <Save />
-                {active ? 'Save for next play' : 'Save playlist'}
-              </button>
-              {!active && (
-                <button
-                  className="primary"
-                  disabled={!list.id || dirty || !controller || player.busy || busy || running}
-                  onClick={() => {
-                    setPlaying(false)
-                    player.command(list.id)
-                  }}
-                >
-                  <Radio />
-                  Play on lights
+              {retry ? (
+                <button className="outline" disabled={busy} onClick={() => refresh(retry)}>
+                  Retry refresh
                 </button>
+              ) : conflict ? (
+                <div className="show-resolution row">
+                  <button
+                    className="primary"
+                    aria-describedby="playlist-save-info"
+                    disabled={busy || !!missing}
+                    onClick={() => write('copy')}
+                  >
+                    {latest ? 'Save as copy' : 'Save as new'}
+                  </button>
+                  {latest && (
+                    <button className="outline" disabled={busy} onClick={() => setPrompt('reload')}>
+                      Reload latest
+                    </button>
+                  )}
+                  <button disabled={busy} onClick={() => title.current?.focus()}>
+                    Keep editing
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <button
+                    className={active ? 'primary' : 'outline'}
+                    aria-describedby="playlist-save-info"
+                    disabled={!dirty || busy || !!missing}
+                    onClick={() => write('save')}
+                  >
+                    <Save />
+                    {active ? 'Save for next play' : 'Save playlist'}
+                  </button>
+                  {!active && (
+                    <button
+                      className="primary"
+                      disabled={!id || dirty || !controller || player.busy || busy || running}
+                      onClick={() => {
+                        setPlaying(false)
+                        player.command(id)
+                      }}
+                    >
+                      <Radio />
+                      Play on lights
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </>

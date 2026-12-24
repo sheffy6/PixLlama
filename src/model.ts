@@ -165,6 +165,20 @@ export function unpaired() {
   window.dispatchEvent(new Event('studio-unpaired'))
 }
 
+export type ApiErrorCode =
+  'STALE_REVISION' | 'STUDIO_BUSY' | 'PLAYBACK_CHANGED' | 'PLAYLIST_ACTIVE' | 'PLAYLIST_NOT_FOUND'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly code?: ApiErrorCode
+
+  constructor(message: string, status: number, code?: ApiErrorCode) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch('/api/' + path, {
     method: body ? 'POST' : 'GET',
@@ -179,6 +193,6 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   })
   if (res.status === 401 && path !== 'session') unpaired()
   const value = await res.json()
-  if (!res.ok) throw Object.assign(new Error(value.error), { status: res.status })
+  if (!res.ok) throw new ApiError(value.error, res.status, value.code)
   return value
 }

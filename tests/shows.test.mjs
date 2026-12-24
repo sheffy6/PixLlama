@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
-import { readFile } from 'node:fs/promises'
+import fs, { readFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { fixture } from './fixture.mjs'
 import { editShows, importShows } from '../shows.mjs'
 const look = { fx: 80, pal: 52, sx: 45, ix: 72, bri: 67, colors: ['#ccff00', '#000000', '#ffffff'] }
@@ -33,6 +34,73 @@ async function setup(t, options) {
     api('show', { action: 'start', id, revision, count, targetId }, code)
   return { ...f, api, save, start }
 }
+
+test('a concurrent playlist write sees a busy studio, then a stale revision after commit', async (t) => {
+  const f = await setup(t)
+  const before = await f.save(list)
+  const [original] = before.playlists
+  const remove = { action: 'deletePlaylist', id: original.id, revision: 1 }
+  const error = 'Changes were saved on another device. Refresh and try again.'
+  // Hold the actual commit boundary. Both requests use the same revision.
+  const committing = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const rename = fs.rename
+  const gate = t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === f.dataDir + '/studio.json') {
+      committing.resolve()
+      await release.promise
+    }
+    return rename(from, to)
+  })
+  syncBuiltinESMExports()
+  const edit = { ...original, name: 'Winner' }
+  const saving = f.save(edit, 1)
+  try {
+    await Promise.race([committing.promise, saving])
+    assert.deepEqual(await f.api('studio', remove, 409), { error, code: 'STUDIO_BUSY' })
+    assert.deepEqual(await f.api('studio'), before)
+    assert.deepEqual(JSON.parse(await readFile(f.dataDir + '/studio.json')), before)
+  } finally {
+    release.resolve()
+    gate.mock.restore()
+    syncBuiltinESMExports()
+  }
+  const after = await saving
+  assert.deepEqual(after, { ...before, revision: 2, playlists: [edit] })
+  const stale = { error, code: 'STALE_REVISION' }
+  assert.deepEqual(await f.api('studio', remove, 409), stale)
+  assert.deepEqual(await f.save(original, 1, 409), stale)
+  assert.deepEqual(await f.save(list, 1, 409), stale)
+  assert.deepEqual(JSON.parse(await readFile(f.dataDir + '/studio.json')), after)
+  assert.deepEqual(f.writes, [])
+})
+
+test('unrelated edits survive a retry and deleted playlists cannot be resurrected by ID', async (t) => {
+  const f = await setup(t)
+  const [original] = (await f.save(list)).playlists
+  const scene = { action: 'save', name: 'Roof', look, revision: 1 }
+  const remote = await f.api('studio', scene)
+  const draft = { ...original, repeats: 4 }
+  assert.equal((await f.save(draft, 1, 409)).code, 'STALE_REVISION')
+  assert.deepEqual(await f.api('studio'), remote)
+  const saved = await f.save(draft, remote.revision)
+  assert.deepEqual(saved, { ...remote, revision: 3, playlists: [draft] })
+  const remove = { action: 'deletePlaylist', id: original.id, revision: 3 }
+  const deleted = await f.api('studio', remove)
+  assert.deepEqual(deleted, { ...saved, revision: 4, playlists: [] })
+  const missing = { code: 'PLAYLIST_NOT_FOUND', error: 'Playlist unavailable.' }
+  assert.deepEqual(await f.save(draft, 4, 404), missing)
+  assert.deepEqual(await f.api('studio', { ...remove, revision: 4 }, 404), missing)
+  assert.deepEqual(JSON.parse(await readFile(f.dataDir + '/studio.json')), deleted)
+  const { id, ...copy } = draft
+  const restored = await f.save(copy, 4)
+  const newId = restored.playlists[0].id
+  assert.notEqual(newId, id)
+  assert.deepEqual(restored, { ...deleted, revision: 5, playlists: [{ ...draft, id: newId }] })
+  assert.deepEqual(JSON.parse(await readFile(f.dataDir + '/studio.json')), restored)
+  assert.deepEqual(f.writes, [])
+})
+
 test('playlist validation rejects empty, malformed and unbounded designs and strips extra data', () => {
   const save = (edits) => editShows([], { list: { ...list, ...edits } })
   for (const edit of [
@@ -190,8 +258,15 @@ test('saving for next play leaves the current run, its timer and its repeats alo
   const first = await f.start(id)
   const edited = { ...list, id, name: 'New show', cues: [{ ...cue, seconds: 25, name: 'New cue' }] }
   const save = { revision: 1, action: 'savePlaylist', list: edited, forRun: first.runId }
-  await f.api('studio', { ...save, forRun: 'stale' }, 409)
+  for (const forRun of ['stale', undefined])
+    assert.deepEqual(await f.api('studio', { ...save, forRun }, 409), {
+      code: 'PLAYBACK_CHANGED',
+      error: 'Playback changed. Check the current playlist and save again for next play.',
+    })
+  assert.equal((await f.api('studio')).revision, 1)
+  assert.deepEqual(await f.api('show'), first)
   const next = await f.api('studio', save)
+  assert.equal(next.revision, 2)
   assert.deepEqual(next.playlists, [edited])
   assert.equal(f.writes.length, 1)
   const current = await f.api('show')
@@ -203,7 +278,11 @@ test('saving for next play leaves the current run, its timer and its repeats alo
   const paused = await f.api('show', { action: 'pause', runId: again.runId, step: again.step })
   const saved = await f.api('studio', { ...save, revision: 2, list: { ...edited, name: 'Later' } })
   assert.deepEqual(await f.api('show?timing=1'), paused)
-  await f.api('studio', { action: 'deletePlaylist', id, revision: 3, forRun: first.runId }, 409)
+  assert.deepEqual(
+    await f.api('studio', { action: 'deletePlaylist', id, revision: 3, forRun: first.runId }, 409),
+    { code: 'PLAYLIST_ACTIVE', error: 'Stop this playlist before deleting it.' },
+  )
+  assert.deepEqual(JSON.parse(await readFile(f.dataDir + '/studio.json')), saved)
   assert.equal(f.writes.length, 2)
   await f.api('show', { action: 'stop', runId: first.runId })
   const restarted = await f.start(id, saved.revision)
