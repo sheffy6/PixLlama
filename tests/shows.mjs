@@ -36,6 +36,8 @@ async function exercise(engine, phone, touch = false) {
         'header .shell',
         'nav.mobile',
         '.show-tools',
+        '.show-picker',
+        '.show-create',
         '.show-grid',
         '.cue-edit',
         '.show-footer',
@@ -63,9 +65,11 @@ async function exercise(engine, phone, touch = false) {
     await scene.waitFor({ state: 'hidden' })
     await tap('Playlists', page)
     await dialog.waitFor()
-    await page.waitForTimeout(200)
+    await dialog.getByText(/Create a playlist or import/).waitFor()
     await shot('empty')
     const title = dialog.getByLabel('Playlist name')
+    assert.equal(await title.count(), 0)
+    await tap('New playlist')
     await title.fill('Winter nights')
     await add('Scenes', 'Starlight')
     await add('Effects', 'Rainbow')
@@ -138,6 +142,8 @@ async function exercise(engine, phone, touch = false) {
     await page.reload()
     await page.locator('.status.online').waitFor()
     await tap('Playlists', page)
+    assert.equal(await title.count(), 0)
+    await tap('Open playlist Winter nights')
     await page.waitForFunction(
       () => document.querySelector('[aria-label="Playlist name"]')?.value === 'Winter nights',
     )
@@ -145,7 +151,10 @@ async function exercise(engine, phone, touch = false) {
     await tap('Scene 3, Starlight')
     assert.equal(await duration.inputValue(), '5.5')
     assert.equal(await fade.inputValue(), '1.5')
-    await tap('Open or import playlists')
+    await tap('All playlists')
+    await tap('Import from WLED')
+    await dialog.getByText('Demo loop').waitFor()
+    await tap('All playlists')
     await tap('Import from WLED')
     await dialog.getByText('Demo loop').waitFor()
     await shot('imports')
@@ -194,10 +203,16 @@ async function exercise(engine, phone, touch = false) {
     assert.equal(f.device.state.on, false)
     await button('Turn lights on', page).waitFor({ state: 'attached' })
     await tap('Playlists', page)
+    assert.equal(await dialog.locator('.saved-show').count(), 2)
+    await tap('Open playlist New loop')
     assert.equal(await title.inputValue(), 'New loop')
     assert.equal(await duration.inputValue(), '35')
     await tap('Delete playlist')
     await tap('Delete playlist', dialog.getByRole('alertdialog'))
+    await dialog.getByText('Playlist deleted').waitFor()
+    assert.equal(await title.count(), 0)
+    assert.equal(await dialog.locator('.saved-show').count(), 1)
+    await tap('Open playlist Winter nights')
     await page.waitForFunction(
       () => document.querySelector('[aria-label="Playlist name"]')?.value === 'Winter nights',
     )

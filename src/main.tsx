@@ -56,7 +56,7 @@ import { useController } from './useController'
 import { PatternBuilder, starters } from './PatternBuilder'
 import { useNowPlaying } from './useNowPlaying'
 import { NowPlayingPanel, PlaylistBar } from './NowPlayingPanel'
-import { PlaylistBuilder } from './PlaylistBuilder'
+import { PlaylistBuilder, type PlaylistView } from './PlaylistBuilder'
 import { useShowPlayer, PlaybackBar } from './useShowPlayer'
 import { QuickPicks } from './QuickPicks'
 import './dashboard.css'
@@ -73,7 +73,7 @@ type Dialog =
   | 'updateScene'
   | 'delete'
   | 'expand'
-  | 'playlists'
+  | PlaylistView
   | 'favorites'
   | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
@@ -222,12 +222,13 @@ function App({ session }: { session: Session }) {
     </button>
   )
   const projectVersion = useRef(-1)
-  const editing = useRef(false)
+  const playlistsOpen =
+    dialog === 'playlists' || dialog === 'playlistEditor' || dialog === 'playlistImport'
   const [libraryTab, setLibraryTab] = useState<Kind>('effects')
   const library = useLibrary(
     controller,
     studio.library,
-    dialog === 'library' || dialog === 'playlists' || !watching,
+    dialog === 'library' || playlistsOpen || !watching,
     !!look.native,
   )
   const selectedEffect = resolveEffect(look, library.allEffects)
@@ -275,9 +276,8 @@ function App({ session }: { session: Session }) {
   }
   const scenes = tab === 'My scenes'
   useEffect(() => {
-    editing.current = !!dialog
     if (studio.revision > 0) projectVersion.current = studio.revision
-  }, [studio, dialog])
+  }, [studio])
   const filtered = visibleEffects.filter(
     (e) =>
       (category === 'All' ||
@@ -300,24 +300,28 @@ function App({ session }: { session: Session }) {
     timer.current = window.setTimeout(() => setNotice(undefined), failed ? 6500 : 3000)
   }
   useEffect(() => {
+    // Browse the latest saved playlists, but never sync over an editor's draft.
+    if (dialog && dialog !== 'playlists') return
+    let cancelled = false
     let syncing = false
     async function sync() {
-      if (document.hidden || syncing || editing.current) return
+      if (document.hidden || syncing) return
       syncing = true
       try {
         if (projectVersion.current !== -1) {
           const { revision } = await api<{ revision: number }>('revision')
+          if (cancelled) return
           setAccess('')
           if (revision === projectVersion.current) return
         }
         const value = await api<Studio>('studio')
-        if (editing.current) return
+        if (cancelled) return
         projectVersion.current = value.revision
         setStudio(value)
         setLoaded(true)
         setAccess('')
       } catch (e) {
-        setAccess((e as Error).message)
+        if (!cancelled) setAccess((e as Error).message)
       } finally {
         syncing = false
       }
@@ -330,10 +334,11 @@ function App({ session }: { session: Session }) {
     document.addEventListener('visibilitychange', load)
     const syncId = setInterval(sync, 8000)
     return () => {
+      cancelled = true
       document.removeEventListener('visibilitychange', load)
       clearInterval(syncId)
     }
-  }, [])
+  }, [dialog])
   async function update(params: object) {
     const next = await api<Studio>('studio', { ...params, revision: studio.revision })
     setStudio(next)
@@ -919,8 +924,10 @@ function App({ session }: { session: Session }) {
           }}
         />
       )}
-      {dialog === 'playlists' && (
+      {playlistsOpen && (
         <PlaylistBuilder
+          view={dialog}
+          navigate={show}
           allEffects={library.entries}
           studio={studio}
           layout={layout}

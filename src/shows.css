@@ -9,14 +9,35 @@ dialog.shows {
 .shows .modal-title {
   margin-bottom: 16px;
 }
+dialog.shows.collection {
+  width: 600px;
+}
+.shows:has(.show-tools) .modal-title {
+  justify-content: flex-end;
+}
+.shows:has(.show-tools) .modal-title h2 {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
 .show-tools {
   position: absolute;
-  top: 18px;
-  left: 158px;
-  right: 68px;
-  gap: 8px;
+  top: 17px;
+  left: 16px;
+  right: 65px;
+  justify-content: space-between;
 }
-.show-tools button,
+.show-tools button {
+  height: 44px;
+}
+.show-tools .all-playlists {
+  color: var(--violet);
+  padding: 0 8px;
+  gap: 7px;
+}
+.shows .show-tools .icon {
+  width: 44px;
+}
 .show-heading button {
   height: 40px;
   font-size: 13px;
@@ -24,10 +45,6 @@ dialog.shows {
   gap: 6px;
   white-space: nowrap;
 }
-.shows .show-tools .icon {
-  padding: 0;
-}
-.show-tools button svg.lucide,
 .show-heading button svg.lucide {
   width: 16px;
 }
@@ -182,7 +199,6 @@ dialog.shows {
   scrollbar-width: thin;
 }
 .show-choices button,
-.show-picker > .outline,
 .import-entry button {
   width: 100%;
   padding: 0 7px;
@@ -191,7 +207,7 @@ dialog.shows {
   gap: 10px;
 }
 .show-choices button > span:nth-child(2),
-.show-picker button span:nth-last-child(2),
+.import-entry button > span,
 .show-status strong,
 .show-status span {
   flex: 1;
@@ -430,15 +446,70 @@ dialog.shows {
   background: #40365e;
 }
 .show-picker {
-  max-width: 600px;
-  margin: 0 auto;
-  padding-bottom: 24px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
 .show-picker h3 {
-  margin: 24px 0 8px;
+  margin: 20px 0 10px;
 }
-.show-picker .outline {
+.show-picker h3 span {
+  margin-left: 4px;
+  color: var(--violet);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.show-create button {
+  flex: 1;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 6px;
+}
+.show-create + p {
+  margin-top: 10px;
+}
+.saved-show {
+  width: 100%;
   margin-top: 8px;
+  padding: 12px;
+  gap: 14px;
+  min-height: 72px;
+  height: auto;
+  border: 1px solid #343442;
+  background: #20202c;
+  border-radius: 13px;
+  text-align: left;
+  scroll-margin: 8px 0;
+}
+.saved-show[aria-current] {
+  border-color: #8e73d6;
+  background: #2b2540;
+}
+.saved-show > svg {
+  color: var(--muted);
+}
+.saved-details {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.saved-details strong,
+.saved-details small {
+  display: block;
+}
+.saved-details strong {
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.3;
+}
+.saved-details small {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.saved-details b {
+  color: #cbb8ff;
+  font-weight: 650;
+}
+.shows.collection .show-status {
+  position: static;
 }
 .import-entry {
   margin: 8px 0;
@@ -468,6 +539,7 @@ dialog.shows {
   margin-top: 12px;
 }
 @media (hover: hover) {
+  .saved-show:hover,
   .show-choices button:hover,
   .shows .icon:hover,
   .show-tabs button:hover {
@@ -545,13 +617,14 @@ dialog.shows {
     padding: 15px 16px 0;
   }
   .show-tools {
-    top: 14px;
-    left: 133px;
+    top: 11px;
+    left: 8px;
     right: 54px;
   }
 }
 @media (max-width: 735px) {
-  dialog.shows {
+  dialog.shows,
+  dialog.shows.collection {
     width: 100%;
     max-width: 100vw;
     max-height: 100dvh;
@@ -570,28 +643,30 @@ dialog.shows {
     font-size: 20px;
   }
   .show-tools {
-    top: calc(11px + env(safe-area-inset-top));
-    left: 114px;
-    right: 52px;
+    top: calc(9px + env(safe-area-inset-top));
+    left: 7px;
+    right: 55px;
+  }
+  .shows .modal-title .icon {
+    width: 44px;
+    height: 44px;
+  }
+  .show-create {
+    gap: 8px;
+  }
+  .show-create button {
+    font-size: 13px;
     gap: 5px;
-    justify-content: flex-end;
+    padding: 8px 4px;
   }
-  .show-tools .spacer {
-    display: none;
+  .saved-show {
+    min-height: 64px;
+    padding: 9px 10px;
+    gap: 10px;
   }
-  .show-tools button {
-    padding: 0 8px;
-    font-size: 12px;
-    gap: 4px;
-  }
-  .show-tools button svg.lucide {
-    display: none;
-  }
-  .show-tools button.icon svg.lucide {
-    display: block;
-  }
-  .shows .show-tools button.icon {
-    width: 27px;
+  .saved-show .cue-art {
+    width: 55px;
+    height: 40px;
   }
   .show-grid {
     display: block;
@@ -622,9 +697,6 @@ dialog.shows {
   }
   .shows .cue-fields input {
     font-size: 16px;
-  }
-  .shows .show-tools .icon {
-    height: 42px;
   }
   .show-tabs button {
     height: 40px;
@@ -699,10 +771,6 @@ dialog.shows {
     font-size: 13px;
     gap: 5px;
   }
-  .show-picker > .row button {
-    padding: 0 8px;
-    font-size: 13px;
-  }
   .show-status {
     padding: 8px;
     gap: 7px;
@@ -737,14 +805,18 @@ dialog.shows {
     padding: 6px 0;
   }
 }
+@media (max-width: 550px) {
+  .shows:has(.show-tools) .modal-title h2 {
+    display: none;
+  }
+}
 @media (max-width: 370px) {
   .show-tools {
-    left: 88px;
-    right: 43px;
-    gap: 3px;
+    left: 3px;
+    right: 49px;
   }
-  .show-tools button {
-    padding: 0 6px;
+  .show-create .outline svg {
+    display: none;
   }
   .shows .dialog-inner {
     padding-left: 10px;

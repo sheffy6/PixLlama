@@ -1,11 +1,11 @@
-import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronRight,
   Copy,
   Download,
-  FolderOpen,
   GripVertical,
   ListMusic,
   Pause,
@@ -35,7 +35,10 @@ import './shows.css'
 
 type Entry = { name: string; look: Design }
 type Imported = { source: number; list: Show; skipped: string[]; notes: string[] }
+export type PlaylistView = 'playlists' | 'playlistEditor' | 'playlistImport'
 type Props = {
+  view: PlaylistView
+  navigate: (view: PlaylistView) => void
   allEffects: Entry[]
   studio: Studio
   controller?: Controller
@@ -50,6 +53,15 @@ const patterns = starters.map((s) => ({ name: s.name, look: { blocks: s.blocks, 
 const total = (cues: Cue[], end = cues.length) =>
   cues.slice(0, end).reduce((n, c) => n + Math.round(c.seconds * 10), 0) / 10
 const fmt = (s: number) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
+function duration(cues: Cue[]) {
+  const seconds = total(cues)
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = Math.round((seconds % 60) * 10) / 10
+  return [hours && hours + ' hr', minutes && minutes + ' min', rest && rest + ' sec']
+    .filter(Boolean)
+    .join(' ')
+}
 const pixels = (look: Design) => 'blocks' in look && nativePattern(look.blocks) === null
 const noPreview = () => {}
 const Mini = memo(function Mini({ look }: { look: Design }) {
@@ -189,6 +201,8 @@ function Timing({
 }
 
 export function PlaylistBuilder({
+  view,
+  navigate,
   allEffects,
   studio,
   controller,
@@ -199,15 +213,14 @@ export function PlaylistBuilder({
   current,
 }: Props) {
   const saved = studio.playlists ?? []
-  const [list, setList] = useState<Show>(
-    () => saved.find((s) => s.id === player.status.id) ?? saved[0] ?? empty,
-  )
+  const editing = view === 'playlistEditor'
+  const browsing = view === 'playlists'
+  const [list, setList] = useState<Show>(empty)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   useEffect(() => setNote(''), [player.status.runId])
-  const [picker, setPicker] = useState(false)
   const [imports, setImports] = useState<Imported[]>()
   const [library, setLibrary] = useState(false)
   const [time, setTime] = useState(0)
@@ -217,9 +230,15 @@ export function PlaylistBuilder({
   const previewSettings = usePreviews()
   const length = total(cues)
   const editor = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (editor.current?.closest('dialog')) editor.current.closest('dialog')!.scrollTop = 0
-  }, [library, picker, player.status.id])
+  const navigation = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const dialog = editor.current?.closest('dialog')
+    if (dialog) dialog.scrollTop = 0
+    if (!library) {
+      navigation.current?.focus({ preventScroll: true })
+      navigation.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [library, view])
   const position = cues.findIndex((_, i) => time < total(cues, i + 1))
   const index = position < 0 ? Math.max(0, cues.length - 1) : position
   const cue = cues[index]
@@ -240,10 +259,14 @@ export function PlaylistBuilder({
     setPlaying(false)
     if (prompt) setPrompt(undefined)
     else if (library) setLibrary(false)
-    else if (picker) {
-      setPicker(false)
-      setError('')
-    } else confirmDiscard(close)
+    else confirmDiscard(close)
+  }
+  function browse(message = '') {
+    setPlaying(false)
+    setDirty(false)
+    setNote(message)
+    setError('')
+    navigate('playlists')
   }
   function load(next: Show, imported = false) {
     setList(next)
@@ -251,7 +274,7 @@ export function PlaylistBuilder({
     setPass(1)
     setPlaying(false)
     setDirty(imported)
-    setPicker(false)
+    navigate('playlistEditor')
     setError('')
     setNote(imported ? 'Imported copy · Save to keep it.' : '')
   }
@@ -273,7 +296,7 @@ export function PlaylistBuilder({
   function move(from: number, to: number) {
     place(reordered(cues, from, to), to)
   }
-  const drag = useGroupDrag(cues, index, library || picker, move, noPreview)
+  const drag = useGroupDrag(cues, index, library || !editing, move, noPreview)
   function add(e: Entry) {
     if (full) return
     place(
@@ -330,8 +353,13 @@ export function PlaylistBuilder({
           : { action: 'savePlaylist', list, forRun: active ? player.status.runId : undefined }),
       })
       save(next)
-      load(next.playlists?.[0] ?? empty)
-      setNote(remove ? 'Playlist deleted' : active ? 'Saved for next play.' : 'Playlist saved')
+      if (remove) {
+        setList(empty)
+        browse('Playlist deleted')
+      } else {
+        load(next.playlists?.[0] ?? empty)
+        setNote(active ? 'Saved for next play.' : 'Playlist saved')
+      }
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -339,6 +367,8 @@ export function PlaylistBuilder({
     }
   }
   async function readImports() {
+    navigate('playlistImport')
+    setImports(undefined)
     setError('')
     setBusy(true)
     try {
@@ -367,7 +397,19 @@ export function PlaylistBuilder({
     return 'Playback continues when you close the app.'
   }
   return (
-    <Modal title="Playlists" kind={'shows' + (library ? ' adding' : '')} close={exit}>
+    <Modal
+      title={
+        browsing
+          ? 'Playlists'
+          : editing
+            ? list.id
+              ? 'Edit playlist'
+              : 'New playlist'
+            : 'Import from WLED'
+      }
+      kind={'shows' + (editing ? '' : ' collection') + (library ? ' adding' : '')}
+      close={exit}
+    >
       {prompt && (
         <div role="alertdialog" aria-label={prompt.message} className="show-confirm">
           <h3>{prompt.message}</h3>
@@ -388,28 +430,93 @@ export function PlaylistBuilder({
         </div>
       )}
       <div inert={!!prompt} ref={editor}>
-        <PlaybackBar player={player} />
-        {picker ? (
-          <div className="show-picker">
-            <div className="row between">
+        {!browsing && (
+          <div className="show-tools row">
+            <button
+              ref={navigation}
+              className="all-playlists"
+              disabled={busy}
+              onClick={() => {
+                setPlaying(false)
+                confirmDiscard(() => browse())
+              }}
+            >
+              <ArrowLeft />
+              All playlists
+            </button>
+            {editing && list.id && (
               <button
-                className="outline"
-                disabled={busy}
-                onClick={() => {
-                  setPicker(false)
-                  setError('')
-                }}
+                className="icon"
+                aria-label="Delete playlist"
+                title={active ? 'Stop playback to delete this playlist.' : 'Delete playlist'}
+                aria-description={active ? 'Stop playback to delete this playlist.' : undefined}
+                disabled={active || busy}
+                onClick={() =>
+                  setPrompt({
+                    message: 'Delete “' + list.name + '”?',
+                    action: 'Delete playlist',
+                    accept: () => write(true),
+                  })
+                }
               >
-                <ArrowLeft />
-                Timeline
+                <Trash2 />
               </button>
-              <button className="outline" disabled={busy || !controller} onClick={readImports}>
-                <Download />
-                Import from WLED
+            )}
+          </div>
+        )}
+        {(editing || player.failure || player.status.error || player.stale) && (
+          <PlaybackBar player={player} />
+        )}
+        {browsing ? (
+          <div className="show-picker">
+            <div className="row show-create">
+              <button className="primary" onClick={() => load(empty)}>
+                <Plus /> New playlist
+              </button>
+              <button className="outline" disabled={!controller} onClick={readImports}>
+                <Download /> Import from WLED
               </button>
             </div>
+            {!controller && <p>Connect WLED in Settings to import playlists.</p>}
+            {note && (
+              <p className="show-feedback" role="status">
+                {note}
+              </p>
+            )}
+            <h3>
+              Saved playlists <span>{saved.length}</span>
+            </h3>
+            {!saved.length && <p>Create a playlist or import one from WLED to get started.</p>}
+            {saved.map((s, i) => {
+              const current = s.id === player.status.id
+              return (
+                <button
+                  key={s.id}
+                  ref={s.id === list.id ? navigation : undefined}
+                  className="saved-show"
+                  aria-label={'Open playlist ' + s.name}
+                  aria-describedby={'show-details-' + i}
+                  aria-current={current ? 'true' : undefined}
+                  onClick={() => load(s)}
+                >
+                  <Mini look={s.cues[0].look} />
+                  <span className="saved-details">
+                    <strong>{s.name}</strong>
+                    <small id={'show-details-' + i}>
+                      {current && <b>{player.status.paused ? 'Paused' : 'Playing'} · </b>}
+                      {s.cues.length} {s.cues.length === 1 ? 'scene' : 'scenes'} · {duration(s.cues)} ·{' '}
+                      {!s.repeats ? 'Loop' : s.repeats === 1 ? 'Once' : s.repeats + ' passes'}
+                    </small>
+                  </span>
+                  <ChevronRight />
+                </button>
+              )
+            })}
+          </div>
+        ) : !editing ? (
+          <div className="show-picker">
             {error && <p role="alert">{error}</p>}
-            {busy && <p>Reading WLED playlists…</p>}
+            {busy && <p role="status">Reading WLED playlists…</p>}
             {imports && (
               <>
                 <h3>On WLED</h3>
@@ -419,8 +526,8 @@ export function PlaylistBuilder({
                   <div key={source} className="import-entry">
                     <button
                       className="outline"
-                      disabled={busy || !copy.cues.length}
-                      onClick={() => confirmDiscard(() => load(copy, true))}
+                      disabled={!copy.cues.length}
+                      onClick={() => load(copy, true)}
                     >
                       <Download />
                       <span>{copy.name}</span>
@@ -434,72 +541,9 @@ export function PlaylistBuilder({
                 ))}
               </>
             )}
-            <h3>Saved playlists</h3>
-            {!saved.length && <p>Your saved playlists will appear here.</p>}
-            {saved.map((s) => (
-              <button
-                key={s.id}
-                disabled={busy}
-                className="outline"
-                onClick={() => confirmDiscard(() => load(s))}
-              >
-                <Mini look={s.cues[0].look} />
-                <span>{s.name}</span>
-                <small>
-                  {s.cues.length} {s.cues.length === 1 ? 'scene' : 'scenes'} · {fmt(total(s.cues))}
-                </small>
-              </button>
-            ))}
           </div>
         ) : (
           <>
-            <div className="show-tools row">
-              <button
-                className="outline"
-                disabled={busy}
-                aria-label="Open or import playlists"
-                onClick={() => {
-                  setPlaying(false)
-                  setImports(undefined)
-                  setError('')
-                  setPicker(true)
-                }}
-              >
-                <FolderOpen />
-                Open or import
-              </button>
-              <button
-                className="outline"
-                disabled={busy}
-                aria-label="New playlist"
-                onClick={() => {
-                  setPlaying(false)
-                  confirmDiscard(() => load(empty))
-                }}
-              >
-                <Plus />
-                New
-              </button>
-              <div className="spacer" />
-              {list.id && (
-                <button
-                  className="icon"
-                  aria-label="Delete playlist"
-                  title={active ? 'Stop playback to delete this playlist.' : 'Delete playlist'}
-                  aria-description={active ? 'Stop playback to delete this playlist.' : undefined}
-                  disabled={active || busy}
-                  onClick={() =>
-                    setPrompt({
-                      message: 'Delete “' + list.name + '”?',
-                      action: 'Delete playlist',
-                      accept: () => write(true),
-                    })
-                  }
-                >
-                  <Trash2 />
-                </button>
-              )}
-            </div>
             <div className="show-grid" inert={busy}>
               <div className="show-editor">
                 <div className="show-fields row">

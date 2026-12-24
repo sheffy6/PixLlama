@@ -51,7 +51,9 @@ Use **Refresh from WLED** after changing firmware or custom palettes. The studio
 
 ## Build a playlist
 
-1. Open **Playlists** and choose **New** or **Open or import**. Opening the builder ends Live edit. Give your playlist a name and choose how many times to play it (**Loop** repeats until stopped).
+Open **Playlists** to browse all your saved playlists. The list marks the playing or paused playlist. Tap any row to preview or edit it, then choose **All playlists** to go back. Browsing leaves playback alone, even when an automation started it. Opening Playlists ends Live edit.
+
+1. Choose **New playlist**. Give it a name and choose how many times to play it (**Loop** repeats until stopped).
 2. Choose from saved scenes, effects, and patterns. On mobile, tap **Add scene** to open the same library. **Scenes → Current design** adds the design you were editing. Each entry keeps its own copy, so deleting a saved scene later won’t affect the playlist.
 3. Drag a scene by its dotted handle to reorder it. On mobile, swipe the cards to scroll. You can also select a card and use the arrow buttons or press **Alt** (Option) + Left/Right arrow. Set **Duration** from 1 to 3,600 seconds. **Fade in** uses part of that duration, up to 30 seconds. Per-LED patterns switch instantly without fading.
 4. Press the play icon below the photo for a preview simulation. Drag the time slider to inspect a transition. The preview shows one pass on the timeline, with ticks at scene boundaries. Editing, previewing, importing, and saving leave your lights untouched.
@@ -67,7 +69,7 @@ Open **Settings → Automation** to connect a local client over HTTPS. The playb
 
 ### Import from WLED
 
-Choose **Open or import → Import from WLED**. Select a playlist to preview an editable copy and review any import notes before saving. PixLlama leaves the original WLED presets and playlists untouched.
+Choose **Playlists → Import from WLED**. Select a playlist to preview an editable copy and review any import notes before saving. PixLlama leaves the original WLED presets and playlists untouched.
 
 The importer reads supported RGB designs, timing, and repeat counts, and lists skipped presets along with any adjustments. Overlapping full-strip layers use the first layer only, and longer presets are trimmed to the connected strip. Independent segments, macros, and nested playlists are skipped; shuffle and end actions are omitted. For custom WLED palettes, PixLlama stores preview colors and verifies the palette on WLED before playing—import again if you change it in WLED.
 

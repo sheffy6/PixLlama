@@ -88,6 +88,7 @@ for (const engine of [chromium, webkit]) {
     await press(dialog.getByText('Custom 199', { exact: true }))
     await moving()
     await click('Playlists')
+    await click('New playlist', dialog)
     if (phone) await click('Add scene', dialog)
     await click('Effects', dialog.locator('.show-library'))
     await click('Add Colorwaves', dialog)
