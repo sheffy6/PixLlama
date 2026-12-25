@@ -52,6 +52,13 @@ export type Layout = { photo: string | null; paths: Point[][]; shade: number; pi
 export type Cue = { name: string; look: Design; seconds: number; fade: number }
 export type Show = { id?: string; name: string; repeats: number; cues: Cue[] }
 export type ShowStatus = {
+  override?: {
+    id: string
+    name: string
+    playlistId: string
+    policy: 'next' | '15' | '30' | '60' | 'manual'
+    remainingMs?: number
+  }
   savedChanges?: boolean
   step?: number
   ready?: boolean

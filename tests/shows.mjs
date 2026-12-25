@@ -190,7 +190,7 @@ async function exercise(engine, phone, touch = false) {
     await press(saveNext)
     await dialog.getByText('Saved for next play.').waitFor()
     await dialog.getByText('Playing earlier version').waitFor()
-    assert.equal(await dialog.locator('.show-status strong').innerText(), 'Demo loop')
+    assert.equal(await dialog.locator('.show-status strong').innerText(), 'Demo loop is playing')
     assert.equal(f.writes.length, 1)
     await tap('Close')
     await page.reload()

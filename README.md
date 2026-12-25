@@ -56,6 +56,8 @@ A selection in Settings (including **Disconnect**) takes precedence over the sta
 | **Now playing**                                 | Streams live LED colors from WLED Peek onto your house photo. Requires a 1D strip.                                                           |
 | **Turn off**                                    | Switches off the controller output. (The pause icon on the photo only pauses the preview simulation.)                                        |
 | **[Playlists](docs/guide.md#build-a-playlist)** | Arrange effects, patterns, and saved scenes. Scrub a preview, import a WLED playlist, or choose **Play on lights** for server-side playback. |
+| **Switch to**                                  | Switch to another saved playlist from Home or its editor without turning off the lights. |
+| **[Manual override](docs/guide.md#override-an-automated-playlist)** | Take control of a scheduled playlist, set a return timer or resume the interrupted scene. |
 | **Stop & turn off**                             | Stops the active PixLlama playlist and turns off the lights. (When a playlist finishes on its own, the last scene stays lit.)                |
 | **Resume playlist**                             | Continues a paused PixLlama scene. Restarts a saved WLED playlist from the beginning.                                                        |
 | **[Automation](docs/automation.md)**            | Trigger saved playlists, check status, or stop playback from a local HTTPS client such as Home Assistant or Node-RED.                        |

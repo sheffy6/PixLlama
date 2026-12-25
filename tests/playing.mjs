@@ -233,9 +233,11 @@ async function observe(engine, phone) {
       : [841, 900, 961, 1024, 1180, 1350]) {
       await page.setViewportSize({ width, height: 800 })
       const room = await page.locator('.top').evaluate((el) => {
-        const player = el.querySelector('.watch-choice').getBoundingClientRect()
-        const edit = el.querySelector('.layout-trigger').getBoundingClientRect()
-        return Math.min(edit.left - player.right, el.getBoundingClientRect().right - edit.right)
+        const boxes = Array.from(el.children, (item) => item.getBoundingClientRect())
+        return Math.min(
+          el.getBoundingClientRect().right - boxes.at(-1).right,
+          ...boxes.slice(1).map((box, i) => box.left - boxes[i].right),
+        )
       })
       assert.ok(room >= -1, 'mode controls at ' + width + ' overflow by ' + -room)
     }

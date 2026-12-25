@@ -154,6 +154,8 @@ export async function createStudio({
     } else if (['savePlaylist', 'deletePlaylist'].includes(update.action)) {
       const running = active.player.status()
       if (update.action === 'deletePlaylist') {
+        if (running.override?.playlistId && running.override.playlistId === update.id)
+          fail(409, 'End the scheduled override before deleting this playlist.', 'PLAYLIST_ACTIVE')
         if (running.id && running.id === update.id)
           fail(409, 'Stop this playlist before deleting it.', 'PLAYLIST_ACTIVE')
       } else if (running.id && running.id === update.list?.id && update.forRun !== running.runId) {
@@ -464,7 +466,7 @@ export async function createStudio({
   server.once('close', () => active.player.stop())
   let writes = 0
   server.once('listening', () =>
-    updates.start?.(() => !writes && !saving && !changing && !active.player.status().runId),
+    updates.start?.(() => !writes && !saving && !changing && !active.player.automationStatus().runId),
   )
   server.on('request', async (req, res) => {
     const write = req.method === 'POST'
@@ -624,7 +626,7 @@ export async function createStudio({
             if (action === 'create') return json({ ...automation.create(), urls })
             if (action === 'revoke') {
               automation.revoke(id)
-              if (player.status().automated) player.stop()
+              player.revokeAutomation()
               return json({ ...automation.summary(), urls })
             }
           }
@@ -753,7 +755,8 @@ export async function createStudio({
         if (path === '/api/show') {
           if (get) return json(player.status(searchParams.get('timing') === '1'))
           if (post) {
-            const { action, id, count, revision, targetId, runId, step } = (await input(1024)) || {}
+            const { action, id, count, revision, targetId, runId, step, overrideId, policy } =
+              (await input(1024)) || {}
             if (action === 'dismiss') {
               player.dismiss()
               return json(player.status())
@@ -761,7 +764,13 @@ export async function createStudio({
             if (action === 'stop') return json(await player.stopAndTurnOff(runId, check))
             if (['pause', 'resume', 'skip'].includes(action))
               return json(await player.transport(action, runId, step, check))
-            if (action !== 'start' || targetId !== selected.targetId || !Number.isInteger(count))
+            if (action === 'override') return json(player.override(overrideId, policy, check))
+            if (action === 'resumeSchedule') return json(await player.resumeSchedule(overrideId, check))
+            if (
+              !['start', 'switch'].includes(action) ||
+              targetId !== selected.targetId ||
+              !Number.isInteger(count)
+            )
               fail(400, 'Select a connected controller first.')
             const list = project.playlists?.find((s) => s.id === id)
             if (!list || revision !== project.revision || saving)
@@ -770,12 +779,20 @@ export async function createStudio({
                 'Refresh to play the latest saved playlist.',
                 saving ? 'STUDIO_BUSY' : !list ? 'PLAYLIST_NOT_FOUND' : 'STALE_REVISION',
               )
-            return json(await player.start(list, count, check))
+            return json(
+              await player.start(
+                list,
+                count,
+                check,
+                false,
+                action === 'switch' ? { runId, step } : undefined,
+              ),
+            )
           }
         }
         if (path === '/api/playlist' && post) {
           const { action, id } = (await input()) || {}
-          if (player.status().id) fail(409, 'Stop the PixLlama playlist before resuming WLED.')
+          if (player.automationStatus().id) fail(409, 'Stop the PixLlama playlist before resuming WLED.')
           return json(describe(await output.playlist(action, id, check)))
         }
         if (path === '/api/playing' && get) {

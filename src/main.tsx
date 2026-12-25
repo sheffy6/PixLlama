@@ -6,6 +6,8 @@ import {
   Bookmark,
   Check,
   ChevronDown,
+  ChevronUp,
+  Ellipsis,
   Settings as SettingsIcon,
   Heart,
   House,
@@ -64,6 +66,7 @@ import './dashboard.css'
 
 type Tab = 'Effects' | 'Controls' | 'Patterns' | 'My scenes'
 type Dialog =
+  | 'houseTools'
   | 'photo'
   | 'editor'
   | 'palette'
@@ -118,6 +121,15 @@ function App({ session }: { session: Session }) {
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState<Tab>(initial?.tab ?? 'Effects')
   const [watching, setWatching] = useState(true)
+  const [compact, setCompact] = useState(() => matchMedia('(max-width: 840px)').matches)
+  const [folded, setFolded] = useState(false)
+  const collapsed = !watching && compact && folded
+  useEffect(() => {
+    const screen = matchMedia('(max-width: 840px)')
+    const update = () => setCompact(screen.matches)
+    screen.addEventListener('change', update)
+    return () => screen.removeEventListener('change', update)
+  }, [])
   const [hasPreview, setHasPreview] = useState(!!initial)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [category, setCategory] = useState('All')
@@ -190,7 +202,7 @@ function App({ session }: { session: Session }) {
     </button>
   )
   const player = useNowPlaying(watching ? controller?.targetId : undefined, observe)
-  const playlist = !showPlayer.status.id && controller?.playlist && (
+  const playlist = !showPlayer.status.id && !showPlayer.status.override && controller?.playlist && (
     <PlaylistBar
       device={controller}
       playlist={controller.playlist}
@@ -430,7 +442,7 @@ function App({ session }: { session: Session }) {
       if ('blocks' in next) setPatternScene((n) => n + 1)
       setTab('blocks' in next ? 'Patterns' : 'Controls')
     }
-    if (window.scrollY > 90)
+    if (!collapsed && window.scrollY > 90)
       window.scrollTo({
         top: 0,
         behavior: matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches
@@ -462,6 +474,17 @@ function App({ session }: { session: Session }) {
       }}
     >
       {previewPaused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
+    </button>
+  )
+  const watchButton = (
+    <button
+      className={compact ? 'glass icon watch-choice' : 'glass watch-choice'}
+      aria-label="Now playing"
+      onClick={watch}
+      title="Watch live LED output from WLED"
+    >
+      <AudioLines />
+      {!compact && 'Now playing'}
     </button>
   )
   const photo = watching ? (
@@ -567,7 +590,7 @@ function App({ session }: { session: Session }) {
           </button>
           {hasPreview && (
             <div className="row light-actions">
-              {!watching && powerButton}
+              {!watching && !showPlayer.status.id && powerButton}
               {watching ? (
                 <button
                   className="primary apply exit-player"
@@ -627,11 +650,11 @@ function App({ session }: { session: Session }) {
           </div>
         )}
         <section
-          className={live ? 'preview is-live' : 'preview'}
+          className={'preview' + (live ? ' is-live' : '') + (collapsed ? ' folded' : '')}
           aria-label={watching ? 'House LED output' : 'House preview'}
         >
           {/* The full-screen player uses the same feed. Only paint the visible photo. */}
-          {(!watching || dialog !== 'expand') && photo}
+          {!collapsed && dialog !== 'expand' && photo}
           <div className="overlay row between top">
             {watching ? (
               <div className="glass row player-title">
@@ -685,44 +708,63 @@ function App({ session }: { session: Session }) {
                     {sending === 'live' && live ? <LoaderCircle className="spin" /> : <Radio />}Live edit
                   </button>
                 </div>
-                <button
-                  className="glass watch-choice"
-                  onClick={watch}
-                  title="Watch live LED output from WLED"
-                >
-                  <AudioLines />
-                  Now playing
-                </button>
-                <button
-                  className="glass layout-trigger"
-                  aria-label="Edit layout"
-                  title="Edit layout"
-                  onClick={() => show('editor')}
-                >
-                  <Spline />
-                  <span>Edit layout</span>
-                </button>
+                {compact ? (
+                  <>
+                    <button
+                      className="glass icon fold-preview"
+                      aria-label={collapsed ? 'Show preview' : 'Collapse preview'}
+                      aria-expanded={!collapsed}
+                      onClick={() => setFolded(!folded)}
+                    >
+                      {collapsed ? <ChevronDown /> : <ChevronUp />}
+                    </button>
+                    <button
+                      className="glass icon"
+                      aria-label="Photo and layout"
+                      aria-haspopup="dialog"
+                      onClick={() => show('houseTools')}
+                    >
+                      <Ellipsis />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {watchButton}
+                    <button
+                      className="glass layout-trigger"
+                      aria-label="Edit layout"
+                      title="Edit layout"
+                      onClick={() => show('editor')}
+                    >
+                      <Spline />
+                      <span>Edit layout</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
-          <div className="overlay row bottom">
-            {pause}
-            {!watching && (
-              <button className="glass" onClick={() => show('photo')}>
-                <ImagePlus />
-                {layout.photo ? 'Change photo' : 'Upload photo'}
+          {!collapsed && (
+            <div className="overlay row bottom">
+              {pause}
+              {!watching && compact && watchButton}
+              {!watching && !compact && (
+                <button className="glass" onClick={() => show('photo')}>
+                  <ImagePlus />
+                  {layout.photo ? 'Change photo' : 'Upload photo'}
+                </button>
+              )}
+              <div className="spacer" />
+              <button
+                className="glass icon"
+                title="Expand preview"
+                aria-label="Expand preview"
+                onClick={() => show('expand')}
+              >
+                <Maximize />
               </button>
-            )}
-            <div className="spacer" />
-            <button
-              className="glass icon"
-              title="Expand preview"
-              aria-label="Expand preview"
-              onClick={() => show('expand')}
-            >
-              <Maximize />
-            </button>
-          </div>
+            </div>
+          )}
         </section>
         {watching && (
           <>
@@ -959,6 +1001,16 @@ function App({ session }: { session: Session }) {
               <Minimize />
             </button>
           </div>
+        </Modal>
+      )}
+      {dialog === 'houseTools' && (
+        <Modal title="Photo and layout" kind="house-tools" close={close}>
+          <button className="outline" onClick={() => show('editor')}>
+            <Spline /> Edit layout
+          </button>
+          <button className="outline" onClick={() => show('photo')}>
+            <ImagePlus /> {layout.photo ? 'Change photo' : 'Upload photo'}
+          </button>
         </Modal>
       )}
       {(dialog === 'photo' || dialog === 'editor') && (

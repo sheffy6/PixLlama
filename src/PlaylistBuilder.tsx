@@ -314,6 +314,12 @@ export function PlaylistBuilder({
   const full = cues.length >= 32
   const running = !!player.status.id
   const active = running && player.status.id === id
+  const suspended = !!id && id === player.status.override?.playlistId
+  const deleteReason = active
+    ? 'Stop playback to delete this playlist.'
+    : suspended
+      ? 'End the scheduled override to delete this playlist.'
+      : undefined
   const count = controller?.count ?? 300
   const [prompt, setPrompt] = useState<'delete' | 'reload' | 'close' | 'browse'>()
   const promptMessage =
@@ -525,9 +531,12 @@ export function PlaylistBuilder({
       if (!dirty) return 'No edits yet. You can save changes without stopping playback.'
       return 'Edits apply the next time you start this playlist. The current run stays the same.'
     }
-    if (running) return 'Stop the current playlist to play this one.'
     if (!controller) return 'Preview only · Connect WLED in Settings to play on lights.'
     if (dirty || !id) return 'Save the playlist before playing on lights.'
+    if (player.stale) return 'Reconnecting to check playback…'
+    if (suspended) return 'Resume the schedule above or play this saved version manually.'
+    if (player.status.automated) return 'Switching overrides the schedule until its next event.'
+    if (running) return 'Preview here or switch playlists without turning the lights off.'
     return 'Playback continues when you close the app.'
   }
   return (
@@ -583,9 +592,9 @@ export function PlaylistBuilder({
               <button
                 className="icon"
                 aria-label="Delete playlist"
-                title={active ? 'Stop playback to delete this playlist.' : 'Delete playlist'}
-                aria-description={active ? 'Stop playback to delete this playlist.' : undefined}
-                disabled={active || busy || conflict || !!retry}
+                title={deleteReason ?? 'Delete playlist'}
+                aria-description={deleteReason}
+                disabled={!!deleteReason || busy || conflict || !!retry}
                 onClick={() => setPrompt('delete')}
               >
                 <Trash2 />
@@ -954,15 +963,16 @@ export function PlaylistBuilder({
                   </button>
                   {!active && (
                     <button
-                      className="primary"
-                      disabled={!id || dirty || !controller || player.busy || busy || running}
+                      className={running ? 'primary switch-show' : 'primary'}
+                      aria-describedby="playlist-save-info"
+                      disabled={!id || dirty || !player.canPlay || busy}
                       onClick={() => {
                         setPlaying(false)
                         player.command(id)
                       }}
                     >
                       <Radio />
-                      Play on lights
+                      {running ? 'Switch to ' + list.name : 'Play on lights'}
                     </button>
                   )}
                 </>

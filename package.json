@@ -1,6 +1,6 @@
 {
   "name": "pixllama",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "node updates/manager.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "npm run build && node tests/browser.mjs && node tests/library.mjs && node tests/engine.mjs && node tests/live.mjs && node tests/patterns.mjs && node tests/reorder.mjs && node tests/playing.mjs && node tests/dashboard.mjs && node tests/playlist.mjs && node tests/devices.mjs && node tests/setup.mjs && node tests/shows.mjs && node tests/playlist-conflicts.mjs && node tests/reliability.mjs && node tests/automation.mjs && node tests/updates.mjs && node tests/admin-login.mjs",
+    "test:browser": "npm run build && node tests/browser.mjs && node tests/library.mjs && node tests/engine.mjs && node tests/live.mjs && node tests/patterns.mjs && node tests/reorder.mjs && node tests/playing.mjs && node tests/dashboard.mjs && node tests/playlist.mjs && node tests/devices.mjs && node tests/setup.mjs && node tests/shows.mjs && node tests/playlist-conflicts.mjs && node tests/reliability.mjs && node tests/automation.mjs && node tests/handoffs.mjs && node tests/updates.mjs && node tests/admin-login.mjs",
     "setup:https": "node transport.mjs"
   },
   "dependencies": {

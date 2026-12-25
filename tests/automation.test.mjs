@@ -207,3 +207,78 @@ for (const offset of [1, 2])
     await start
     assert.equal(writes.length, offset)
   })
+
+test('scheduled playback keeps its calendar identity through overrides and resumes the interrupted cue', async (t) => {
+  const { command, owner, list, save, writes, device } = await setup(t)
+  const a = await save(list)
+  const b = await save({ ...list, name: 'Party' }, 1)
+  const { targetId, count } = await owner('controller')
+  const { playing } = await command({ action: 'start', id: a.id })
+  const { runId, step } = await owner('show', { action: 'skip', runId: playing.runId, step: 0 })
+  const manual = await owner('show', {
+    action: 'switch',
+    id: b.id,
+    revision: 2,
+    targetId,
+    count,
+    runId,
+    step,
+  })
+  assert.equal(manual.override.policy, 'next')
+  assert.equal(manual.override.name, a.name)
+  assert.equal(manual.automated, false)
+  const state = await command()
+  assert.equal(state.playing.runId, runId)
+  assert.ok(state.playing.overridden && state.playing.paused)
+  assert.equal(state.manual.id, b.id)
+  const overrideId = manual.override.id
+  await owner('show', { action: 'override', overrideId, policy: '0' }, 400)
+  const timed = await owner('show', { action: 'override', overrideId, policy: '30' })
+  assert.ok(Math.abs(timed.override.remainingMs - 1800000) < 1000)
+  await command({ action: 'start', id: a.id }, 409)
+  await command({ action: 'stop', runId: manual.runId }, 409)
+  await owner('show', { action: 'resumeSchedule', overrideId }, 409)
+  const resumed = await owner('show', { action: 'resumeSchedule', overrideId: timed.override.id })
+  assert.equal(resumed.runId, runId)
+  assert.equal(resumed.index, 1)
+  assert.ok(resumed.step > step)
+  assert.ok(resumed.automated && !resumed.override)
+  assert.ok(writes.every((w) => w.on !== false))
+  await owner('apply', { count, look: list.cues[0].look })
+  const hold = (await owner('show')).override
+  await owner('show', { action: 'override', overrideId: hold.id, policy: 'manual' })
+  await owner('brightness', { targetId, percent: 30 })
+  const stopped = await command({ action: 'stop', runId })
+  assert.ok(stopped.offConfirmed)
+  assert.equal(device.state.on, false)
+  assert.deepEqual(await owner('show'), { error: '' })
+})
+
+test('next event takes over a manual look, external changes and revocation block stale resumes', async (t) => {
+  const { command, owner, key, list, save, device, writes } = await setup(t)
+  const a = await save(list)
+  const b = await save({ ...list, name: 'Stars' }, 1)
+  const { count } = await owner('controller')
+  const apply = () =>
+    owner('apply', { count, look: { bri: 70, blocks: [{ length: 3, color: '#abcdef' }] } })
+  const { playing } = await command({ action: 'start', id: a.id })
+  await apply()
+  const next = await command({ action: 'start', id: b.id })
+  assert.equal(next.playing.id, b.id)
+  assert.ok(!next.manual)
+  await command({ action: 'stop', runId: playing.runId }, 409)
+  await apply()
+  const { override } = await owner('show')
+  const n = writes.length
+  device.state.bri = 1
+  await owner('show', { action: 'resumeSchedule', overrideId: override.id }, 409)
+  assert.equal(writes.length, n)
+  assert.ok(!(await owner('show')).override)
+  await command({ action: 'start', id: b.id })
+  await apply()
+  const held = await owner('show')
+  await owner('automation', { action: 'revoke', id: key.id })
+  await owner('show', { action: 'resumeSchedule', overrideId: held.override.id }, 409)
+  assert.ok(!(await owner('show')).override)
+  assert.equal(device.state.on, true)
+})
