@@ -22,11 +22,20 @@ export function useShowPlayer(
   const serial = useRef(0)
   const pending = useRef(false)
   const lastRun = useRef<string | undefined>(undefined)
-  const poll = useCallback(async () => {
-    if (pending.current || document.hidden) return
+  // Routine ticks share a single read. Commands and explicit conflict recovery
+  // can supersede it, so a late reply can never roll back a newer status.
+  const reading = useRef<number | undefined>(undefined)
+  const poll = useCallback(async (force = false) => {
+    if (pending.current || document.hidden || (!force && reading.current === serial.current)) return
     const ticket = ++serial.current
+    reading.current = ticket
+    const request = new AbortController()
+    const deadline = window.setTimeout(() => {
+      if (serial.current === ticket) setStale(true)
+      request.abort()
+    }, 6000)
     try {
-      const data = await api<ShowStatus>('show?timing=1')
+      const data = await api<ShowStatus>('show?timing=1', undefined, request.signal)
       if (serial.current !== ticket) return
       misses.current = 0
       setStale(false)
@@ -36,15 +45,19 @@ export function useShowPlayer(
       if (serial.current !== ticket) return
       if (++misses.current >= 2) setStale(true)
       return false
+    } finally {
+      clearTimeout(deadline)
+      if (reading.current === ticket) reading.current = undefined
     }
   }, [])
   useEffect(() => {
     if (!sending) void poll()
     const timer = window.setInterval(poll, status.id ? 1000 : 6000)
-    document.addEventListener('visibilitychange', poll)
+    const onVisibility = () => void poll(true)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       clearInterval(timer)
-      document.removeEventListener('visibilitychange', poll)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [status.id, controller?.targetId, sending, poll])
   useEffect(() => {
@@ -104,7 +117,7 @@ export function useShowPlayer(
     failure,
     feedback,
     stale,
-    refreshStatus: poll,
+    refreshStatus: () => poll(true),
     command,
   }
 }

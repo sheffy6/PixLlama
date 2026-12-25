@@ -1,4 +1,5 @@
-import { memo, useState, useRef } from 'react'
+import { useTabDraft, storageWarning, useProjectEditor, type ProjectEditor } from './drafts'
+import { memo, useState, useRef, useEffect } from 'react'
 import {
   AudioLines,
   Check,
@@ -70,29 +71,27 @@ const Art = memo(function Art({ item }: { item: Item }) {
     </span>
   )
 })
-export function EffectLibrary({
-  initial,
-  library,
-  settings,
-  busy,
-  error,
-  save,
-  close,
-}: {
-  initial: Kind
-  library: Library
-  settings?: Visibility
-  busy: boolean
-  error: string
-  save: (changes: Visibility) => void
-  close: () => void
-}) {
-  const [kind, setKind] = useState(initial)
+type Backup = { revision: number; draft: Visibility; kind: Kind }
+export function EffectLibrary(
+  props: ProjectEditor & {
+    initial: Kind
+    library: Library
+    targetId?: string
+  },
+) {
+  const { library, targetId } = props
+  const { initial, store, failed } = useTabDraft<Backup>('library')
+  const project = useProjectEditor(props, 'library', initial?.revision, () => store())
+  const { busy } = project
+  const settings = project.base.library
+  const [kind, setKind] = useState(initial?.kind ?? props.initial)
   const previews = usePreviews()
   const detail = (item: Item) => describe(item, previews)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
-  const [draft, setDraft] = useState<Visibility>(settings ?? { effects: {}, palettes: {} })
+  const [draft, setDraft] = useState<Visibility>(
+    initial?.draft ?? settings ?? { effects: {}, palettes: {} },
+  )
   const list = useRef<HTMLDivElement>(null)
   const isEffects = kind === 'effects'
   const items: Item[] = isEffects ? library.allEffects : library.allPalettes
@@ -151,8 +150,14 @@ export function EffectLibrary({
       Object.keys(before).some((k) => before[k] !== after[k])
     )
   })
+  const close = () => project.exit(dirty)
+  const data = { library: draft, targetId }
+  useEffect(() => {
+    store(dirty ? { revision: project.revision, draft, kind } : undefined)
+  }, [dirty, draft, kind, project.revision, store])
   return (
     <Modal kind="effect-library" title="Effect Library" close={close}>
+      {project.confirmation(data)}
       <div className="library-tools">
         <div className="library-tabs row">
           {(['effects', 'palettes'] as const).map((k) => (
@@ -296,16 +301,26 @@ export function EffectLibrary({
         )}
       </div>
       <div className="library-footer">
-        {error && <p role="alert">{error}</p>}
-        <p>Shared across devices. Saved scenes and playlists stay intact.</p>
+        {failed && <p role="alert">{storageWarning}</p>}
+        {project.message ? (
+          <p role="alert">{project.message}</p>
+        ) : (
+          <p>Shared across devices. Saved scenes and playlists stay intact.</p>
+        )}
         <div className="row">
           <button className="outline" disabled={busy} onClick={close}>
             Cancel
           </button>
-          <button className="primary" disabled={!dirty || busy} onClick={() => save(draft)}>
-            <Check />
-            {busy ? 'Saving…' : 'Save changes'}
-          </button>
+          {project.retry ? (
+            <button className="outline" disabled={busy} onClick={project.refresh}>
+              Retry refresh
+            </button>
+          ) : (
+            <button className="primary" disabled={!dirty || busy} onClick={() => project.submit(data)}>
+              <Check />
+              {busy ? 'Saving…' : 'Save changes'}
+            </button>
+          )}
         </div>
       </div>
     </Modal>

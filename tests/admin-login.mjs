@@ -105,6 +105,13 @@ for (const engine of [chromium, webkit]) {
     await waiting.close()
     const reopened = await tab(other, httpEntry)
     assert.equal(new URL(reopened.url()).origin, url)
+    const drafts = () =>
+      reopened.evaluate(() =>
+        Object.keys(sessionStorage).filter((key) => key.startsWith('pixllama:draft:')),
+      )
+    await press(reopened, 'Patterns')
+    await press(reopened, 'Winter frost')
+    assert.ok((await drafts()).length)
     await press(reopened, 'Settings')
     await button(reopened, 'Sign out').waitFor()
     await shot(reopened, 'settings')
@@ -116,6 +123,7 @@ for (const engine of [chromium, webkit]) {
     await press(reopened, 'Back to Settings')
     await press(reopened, 'Sign out')
     await field(reopened, 'Admin password').waitFor()
+    assert.deepEqual(await drafts(), [])
     await login(reopened, password)
     const host = await tab(await browser.newContext(options), f.url)
     await press(host, 'Settings')

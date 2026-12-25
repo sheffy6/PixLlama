@@ -145,6 +145,8 @@ async function exercise(engine, phone) {
     await click('Manage effects')
     await press(toggle('Twinklefox'))
     await click('Cancel', dialog)
+    await click('Discard', page.locator('dialog.draft-confirm'))
+    await dialog.waitFor({ state: 'hidden' })
     assert.equal(await tiles.count(), 23)
     assert.equal(f.writes.length, 1)
     await bounds()

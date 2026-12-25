@@ -15,6 +15,7 @@ import {
   Save,
   Trash2,
 } from 'lucide-react'
+import { storageWarning, useTabDraft } from './drafts'
 import { Modal } from './components'
 import { plan, usePreviews } from './preview'
 import { Lights, Photo } from './Lights'
@@ -36,7 +37,11 @@ import './shows.css'
 
 type Entry = { name: string; look: Design }
 type Imported = { source: number; list: Show; skipped: string[]; notes: string[] }
-type Draft = Omit<Show, 'id'>
+type Field = 'seconds' | 'fade'
+type DraftCue = Cue & { input?: Partial<Record<Field, string>> }
+type Draft = Omit<Show, 'id' | 'cues'> & { cues: DraftCue[] }
+type Baseline = Readonly<{ id: string; content: string }>
+type Backup = { list: Draft; baseline?: Baseline; index: number }
 type Mutation = 'save' | 'copy' | 'delete'
 type Refresh = Mutation | 'PLAYBACK_CHANGED' | 'PLAYLIST_ACTIVE'
 type Recovery = { reason: Refresh; failed?: boolean }
@@ -76,7 +81,15 @@ const empty: Show = { name: '', cues: [], repeats: 0 }
 const patterns = starters.map((s) => ({ name: s.name, look: { blocks: s.blocks, bri: 80 } }))
 const total = (cues: Cue[], end = cues.length) =>
   cues.slice(0, end).reduce((n, c) => n + Math.round(c.seconds * 10), 0) / 10
-const fmt = (s: number) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
+function fmt(seconds: number) {
+  const tenths = Math.round(seconds * 10)
+  return (
+    Math.floor(tenths / 600) +
+    ':' +
+    String(Math.floor(tenths / 10) % 60).padStart(2, '0') +
+    (tenths % 10 ? '.' + (tenths % 10) : '')
+  )
+}
 function duration(cues: Cue[]) {
   const seconds = total(cues)
   const hours = Math.floor(seconds / 3600)
@@ -175,50 +188,58 @@ function Library({
   )
 }
 
-// Keep typing independent from playback. An empty value while replacing a
-// number should never become a zero-length scene.
-function Timing({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-  onEdit,
-}: {
-  onEdit: () => void
-  label: string
-  value: number
-  min: number
-  max: number
-  onChange: (v: number) => void
-}) {
-  const [text, setText] = useState<string>()
-  function commit() {
-    const n = Number(text?.replace(',', '.'))
-    if (text?.trim() && Number.isFinite(n))
-      onChange(Math.max(min, Math.min(max, Math.round(n * 10) / 10)))
-    setText(undefined)
+// Keep incomplete text with its cue, including through reorder, duplication
+// and reload. Only send the validated numeric fields to the studio.
+function parseTime(text: string, field: Field) {
+  const raw = text.trim().replace(',', '.')
+  const clock = field === 'seconds' && /^(\d{1,2}):([0-5]\d(?:\.\d)?)$/.exec(raw)
+  const value = clock
+    ? Number(clock[1]) * 60 + Number(clock[2])
+    : /^(?:\d+(?:\.\d)?|\.\d)$/.test(raw)
+      ? Number(raw)
+      : NaN
+  return value >= (field === 'seconds' ? 1 : 0) && value <= (field === 'seconds' ? 3600 : 30)
+    ? Math.round(value * 10) / 10
+    : undefined
+}
+function issue(cue: DraftCue): Field | undefined {
+  for (const field of ['seconds', 'fade'] as const) {
+    const text = cue.input?.[field]
+    if (text !== undefined && parseTime(text, field) === undefined) return field
   }
+  if (cue.fade > cue.seconds) return 'fade'
+}
+
+function Timing({
+  field,
+  cue,
+  onChange,
+}: {
+  field: Field
+  cue: DraftCue
+  onChange: (field: Field, text: string) => void
+}) {
+  const text = cue.input?.[field] ?? String(cue[field])
+  const invalid = issue(cue) === field
   return (
     <label>
-      {label}
+      {field === 'seconds' ? 'Duration' : 'Fade in'}
       <span>
         <input
-          aria-label={label === 'Fade in' ? 'Fade in seconds' : 'Duration in seconds'}
+          aria-label={field === 'seconds' ? 'Duration in seconds' : 'Fade in seconds'}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? 'playlist-save-info' : 'timing-help'}
           type="text"
-          inputMode="decimal"
-          value={text ?? value}
+          inputMode={field === 'seconds' ? 'text' : 'decimal'}
+          enterKeyHint="done"
+          value={text}
           onFocus={(e) => e.target.select()}
-          onChange={(e) => {
-            onEdit()
-            setText(e.target.value)
-          }}
-          onBlur={commit}
+          onChange={(e) => onChange(field, e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
           }}
         />
-        <span className="timing-unit">s</span>
+        {!text.includes(':') && <span className="timing-unit">s</span>}
       </span>
     </label>
   )
@@ -239,8 +260,9 @@ export function PlaylistBuilder({
   const saved = studio.playlists ?? []
   const editing = view === 'playlistEditor'
   const browsing = view === 'playlists'
-  const [list, setList] = useState<Draft>(empty)
-  const [baseline, setBaseline] = useState<Readonly<{ id: string; content: string }>>()
+  const { initial, store, failed } = useTabDraft<Backup>('playlist')
+  const [list, setList] = useState<Draft>(initial?.list ?? empty)
+  const [baseline, setBaseline] = useState<Baseline | undefined>(initial?.baseline)
   const id = baseline?.id
   const latest = saved.find((s) => s.id === id)
   const conflict = useMemo(
@@ -249,14 +271,16 @@ export function PlaylistBuilder({
   )
   const [recovery, setRecovery] = useState<Recovery>()
   const retry = recovery?.failed ? recovery.reason : undefined
-  const [dirty, setDirty] = useState(false)
+  const [dirty, setDirty] = useState(!!initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [note, setNote] = useState('')
-  useEffect(() => setNote(''), [player.status.runId])
+  const [note, setNote] = useState(initial ? 'Unsaved draft restored.' : '')
+  useEffect(() => {
+    if (!dirty) setNote('')
+  }, [player.status.runId])
   const [imports, setImports] = useState<Imported[]>()
   const [library, setLibrary] = useState(false)
-  const [time, setTime] = useState(0)
+  const [time, setTime] = useState(() => (initial ? total(list.cues, initial.index) : 0))
   const [playing, setPlaying] = useState(false)
   const [pass, setPass] = useState(1)
   const { cues } = list
@@ -279,7 +303,11 @@ export function PlaylistBuilder({
   }, [library, view])
   const position = cues.findIndex((_, i) => time < total(cues, i + 1))
   const index = position < 0 ? Math.max(0, cues.length - 1) : position
+  useEffect(() => {
+    store(dirty ? { list, baseline, index } : undefined)
+  }, [dirty, list, baseline, index, store])
   const cue = cues[index]
+  const invalid = cue && issue(cue) ? index : cues.findIndex((c) => issue(c) !== undefined)
   const previous = cues[index - 1] ?? (pass > 1 ? cues.at(-1) : undefined)
   const local = time - total(cues, index)
   const fading = previous && cue && !pixels(cue.look) && local < cue.fade && (local > 0 || playing)
@@ -289,7 +317,7 @@ export function PlaylistBuilder({
   const count = controller?.count ?? 300
   const [prompt, setPrompt] = useState<'delete' | 'reload' | 'close' | 'browse'>()
   const promptMessage =
-    prompt === 'delete' ? 'Delete “' + list.name + '”?' : 'Discard unsaved playlist changes?'
+    prompt === 'delete' ? 'Delete “' + latest?.name + '”?' : 'Discard unsaved playlist changes?'
   function confirmDiscard(action: 'close' | 'browse') {
     if (dirty) setPrompt(action)
     else if (action === 'close') close()
@@ -334,7 +362,7 @@ export function PlaylistBuilder({
     setTime(t)
     setPass(1)
   }
-  function place(next: Cue[], i: number) {
+  function place(next: DraftCue[], i: number) {
     seek(total(next, Math.min(i, Math.max(0, next.length - 1))))
     edit({ cues: next })
   }
@@ -350,14 +378,10 @@ export function PlaylistBuilder({
     )
     setLibrary(false)
   }
-  function editTiming() {
-    setPlaying(false)
-    setDirty(true)
-    setNote('')
-  }
-  function timing(change: Partial<Cue>) {
-    const updated = { ...cue, ...change }
-    updated.fade = Math.min(updated.fade, updated.seconds)
+  function timing(field: Field, text: string) {
+    const value = parseTime(text, field)
+    const updated = { ...cue, input: { ...cue.input, [field]: text } }
+    if (value !== undefined) updated[field] = value
     place(
       cues.map((c, i) => (index === i ? updated : c)),
       index,
@@ -415,19 +439,21 @@ export function PlaylistBuilder({
   async function write(action: Mutation) {
     const remove = action === 'delete'
     const copy = action === 'copy'
-    if (busy || retry || (!copy && conflict) || (remove && (!id || active))) return
+    if ((!remove && invalid >= 0) || busy || retry || (!copy && conflict) || (remove && (!id || active)))
+      return
     setBusy(true)
     setPlaying(false)
     setError('')
     setRecovery(undefined)
     try {
+      const clean = { ...list, cues: cues.map(({ input, ...c }) => c) }
       const next = await api<Studio>('studio', {
         revision: studio.revision,
         ...(remove
           ? { action: 'deletePlaylist', id }
           : {
               action: 'savePlaylist',
-              list: copy || !id ? list : { ...list, id },
+              list: copy || !id ? clean : { ...clean, id },
               forRun: !copy && active ? player.status.runId : undefined,
             }),
       })
@@ -463,11 +489,20 @@ export function PlaylistBuilder({
     }
   }
   const photo = { layout, count, reverse: controller?.reverse, paused: true }
-  const missing = !cue
-    ? 'Add a scene to save this playlist.'
-    : !list.name.trim()
-      ? 'Name your playlist to save it.'
-      : ''
+  const missing =
+    invalid >= 0
+      ? 'Scene ' +
+        (invalid + 1) +
+        (issue(cues[invalid]) === 'seconds'
+          ? ' · Use 1–3600 seconds or m:ss, with at most one decimal place.'
+          : ' · Fade must be 0–' +
+            Math.min(30, cues[invalid].seconds) +
+            ' seconds, with at most one decimal place.')
+      : !cue
+        ? 'Add a scene to save this playlist.'
+        : !list.name.trim()
+          ? 'Name your playlist to save it.'
+          : ''
   function warning() {
     if (error) return error
     if (retry)
@@ -506,6 +541,7 @@ export function PlaylistBuilder({
       {prompt && (
         <div role="alertdialog" aria-label={promptMessage} className="show-confirm">
           <h3>{promptMessage}</h3>
+          {prompt === 'delete' && dirty && <p>Unsaved changes will also be discarded.</p>}
           <div className="row">
             <button className="outline" autoFocus onClick={() => setPrompt(undefined)}>
               Cancel
@@ -517,7 +553,10 @@ export function PlaylistBuilder({
                 if (prompt === 'delete') void write('delete')
                 else if (prompt === 'reload') void refresh('reload')
                 else if (prompt === 'browse') browse()
-                else close()
+                else {
+                  store()
+                  close()
+                }
               }}
             >
               {prompt === 'delete' ? 'Delete playlist' : 'Discard'}
@@ -679,7 +718,7 @@ export function PlaylistBuilder({
                   <button
                     className="icon"
                     aria-label={playing ? 'Pause playlist preview' : 'Play playlist preview'}
-                    disabled={!cue}
+                    disabled={!cue || invalid >= 0}
                     onClick={toggle}
                   >
                     {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
@@ -703,7 +742,7 @@ export function PlaylistBuilder({
                     />
                   </div>
                   <small>
-                    {fmt(time)} / {fmt(length)}
+                    {fmt(playing ? Math.floor(time) : time)} / {fmt(length)}
                   </small>
                 </div>
                 <div className="row between show-heading">
@@ -767,7 +806,13 @@ export function PlaylistBuilder({
                         <Mini look={c.look} />
                         <b>{c.name}</b>
                         <small>
-                          {c.seconds}s{c.fade && !pixels(c.look) ? ' · ' + c.fade + 's fade' : ''}
+                          {issue(c) ? (
+                            'Check timing'
+                          ) : (
+                            <>
+                              {c.seconds}s{c.fade && !pixels(c.look) ? ' · ' + c.fade + 's fade' : ''}
+                            </>
+                          )}
                         </small>
                       </span>
                     </button>
@@ -777,24 +822,8 @@ export function PlaylistBuilder({
                   <>
                     <div className="cue-edit row" onFocus={() => setPlaying(false)}>
                       <div className="row cue-fields" key={index}>
-                        <Timing
-                          onEdit={editTiming}
-                          label="Duration"
-                          min={1}
-                          max={3600}
-                          value={cue.seconds}
-                          onChange={(seconds) => timing({ seconds })}
-                        />
-                        {!pixels(cue.look) && (
-                          <Timing
-                            onEdit={editTiming}
-                            label="Fade in"
-                            min={0}
-                            max={Math.min(30, cue.seconds)}
-                            value={cue.fade}
-                            onChange={(fade) => timing({ fade })}
-                          />
-                        )}
+                        <Timing field="seconds" cue={cue} onChange={timing} />
+                        {!pixels(cue.look) && <Timing field="fade" cue={cue} onChange={timing} />}
                       </div>
                       <div className="row cue-actions">
                         <button
@@ -839,6 +868,11 @@ export function PlaylistBuilder({
                         </button>
                       </div>
                     </div>
+                    <small id="timing-help">
+                      {issue(cue)
+                        ? 'Check timing before saving.'
+                        : 'Duration · ' + cue.seconds + ' s · Enter seconds or m:ss'}
+                    </small>
                     {pixels(cue.look) && (
                       <small>Per-LED patterns switch instantly without fading.</small>
                     )}
@@ -856,6 +890,12 @@ export function PlaylistBuilder({
             </div>
             <div ref={footer} className={'show-footer' + (active ? ' active-list' : '')}>
               <div id="playlist-save-info">
+                {failed && <p role="alert">{storageWarning}</p>}
+                {invalid >= 0 && invalid !== index && (
+                  <button className="fix-timing" onClick={() => seek(total(cues, invalid))}>
+                    Go to scene {invalid + 1}
+                  </button>
+                )}
                 {conflict && (
                   <p role="alert">
                     {latest
@@ -867,7 +907,7 @@ export function PlaylistBuilder({
                 {!retry && (alert || conflict) && missing && <small>{missing}</small>}
                 {!alert && !conflict && (
                   <small role="status">
-                    {note ? (
+                    {note && invalid < 0 ? (
                       <span>
                         <Check />
                         {note}

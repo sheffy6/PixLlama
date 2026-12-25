@@ -1658,3 +1658,26 @@ dt {
     margin-right: 8px;
   }
 }
+
+.layout-save {
+  background: #191922;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-block: 8px;
+}
+.layout-save .modal-actions,
+.layout-save [role='alert'],
+.effect-library .library-footer [role='alert'] {
+  margin-top: 6px;
+}
+.layout-save [role='alert'] {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.draft-confirm .modal-actions {
+  flex-wrap: wrap;
+}
+.draft-confirm .modal-actions button {
+  flex: 1 0 auto;
+}

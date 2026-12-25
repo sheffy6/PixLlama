@@ -1,6 +1,7 @@
-import { useState, useRef, type PointerEvent } from 'react'
+import { useState, useRef, useEffect, type PointerEvent } from 'react'
 import { ArrowLeftRight, Camera, Check, Undo2, Trash2, Plus, Minus, Sun, ImagePlus } from 'lucide-react'
 import { sample, type Layout, type Point } from './model'
+import { useTabDraft, storageWarning, useProjectEditor, type ProjectEditor } from './drafts'
 import { Modal, Range } from './components'
 
 // Decode in the browser to respect EXIF rotation, discard metadata and keep
@@ -25,26 +26,56 @@ async function readPhoto(file: File) {
 }
 
 type Drag = { id: number; x: number; y: number; line: number; index: number; before: Point[][] }
-type Props = {
-  layout: Layout
-  count: number
-  close: () => void
-  commit: (d: Layout) => Promise<void>
-  upload: boolean
-}
-export function Editor({ layout, count, close, commit, upload }: Props) {
-  const [draft, setDraft] = useState(layout)
+type Backup = { revision: number; draft: Omit<Layout, 'photo'>; pitch: string }
+type Props = ProjectEditor & { count: number; upload: boolean }
+export function Editor(props: Props) {
+  const { count, upload } = props
+  // Keep the JPEG separate so dragging a point never serializes the photo.
+  const { initial, store, failed } = useTabDraft<Backup>('layout')
+  const photoCache = useTabDraft<string | null>('photo')
+  const restored = initial && photoCache.initial !== undefined ? initial : undefined
+  const project = useProjectEditor(props, 'layout', restored?.revision, () => {
+    store()
+    photoCache.store()
+  })
+  const layout = project.base.layout || sample
+  const [draft, setDraft] = useState<Layout>(() =>
+    restored ? { ...restored.draft, photo: photoCache.initial! } : layout,
+  )
   const [history, setHistory] = useState<Point[][][]>([])
   const [message, setMessage] = useState('')
   const [zoom, setZoom] = useState(1)
   const [pending, setPending] = useState(false)
-  const [prompt, setPrompt] = useState(upload)
+  const [prompt, setPrompt] = useState(upload && !restored)
   const drag = useRef<Drag | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const { paths, photo, shade } = draft
-  const [pitch, setPitch] = useState(String(layout.pitchInches ?? ''))
+  const [pitch, setPitch] = useState(restored?.pitch ?? String(layout.pitchInches ?? ''))
   const pitchInches = pitch === '' ? undefined : Number(pitch)
   const validPitch = pitchInches === undefined || (pitchInches > 0 && pitchInches <= 120)
+  const dirty = draft !== layout || pitch !== String(layout.pitchInches ?? '')
+  const busy = project.busy || pending
+  const data = { layout: { ...draft, pitchInches } }
+  const actions = useRef<HTMLDivElement>(null)
+  const alert = message || project.message
+  useEffect(() => {
+    if (alert) actions.current?.scrollIntoView({ block: 'nearest' })
+  }, [alert, project.retry])
+  useEffect(() => {
+    photoCache.store(dirty ? photo : undefined)
+  }, [dirty, photo, photoCache.store])
+  useEffect(() => {
+    store(
+      dirty && !photoCache.failed
+        ? { revision: project.revision, draft: { paths, shade }, pitch }
+        : undefined,
+    )
+  }, [dirty, paths, shade, pitch, store, project.revision, photoCache.failed])
+  function exit() {
+    if (busy) return
+    if (prompt && dirty) setPrompt(false)
+    else project.exit(dirty)
+  }
   // Each separate run has one fewer center-to-center interval than lamps.
   const span = Math.round(Math.max(0, count - paths.length) * (pitchInches ?? 0))
   const spanFeet = Math.floor(span / 12)
@@ -94,7 +125,7 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
     ]
   }
   function begin(e: PointerEvent<HTMLDivElement>) {
-    if (!e.isPrimary || e.button !== 0) return
+    if (busy || !e.isPrimary || e.button !== 0) return
     const target = (e.target as HTMLElement).closest<HTMLElement>('[data-line]')
     const line = target ? Number(target.dataset.line) : -1
     // A tap on the image adds a point. A drag on the image scrolls when zoomed.
@@ -126,11 +157,8 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
     }
   }
   return (
-    <Modal
-      title={prompt ? 'House photo' : 'Edit layout'}
-      close={pending ? () => {} : close}
-      kind={prompt ? '' : 'editor'}
-    >
+    <Modal title={prompt ? 'House photo' : 'Edit layout'} close={exit} kind={prompt ? '' : 'editor'}>
+      {project.confirmation(data, () => setPrompt(true))}
       <input
         hidden
         ref={input}
@@ -214,7 +242,7 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
               </div>
             </div>
           </div>
-          <div className="row tools">
+          <div className="row tools" inert={busy}>
             <button
               disabled={!history.length}
               onClick={() => {
@@ -241,7 +269,7 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
               <Plus />
             </button>
           </div>
-          <div className="editor-options">
+          <div className="editor-options" inert={busy}>
             <Range
               title="Darken photo"
               value={shade}
@@ -299,31 +327,40 @@ export function Editor({ layout, count, close, commit, upload }: Props) {
               </>
             )}
           </div>
-          <div className="row between modal-actions">
-            <button className="outline" onClick={() => setPrompt(true)}>
-              <Camera />
-              Change photo
-            </button>
-            <button
-              className="primary"
-              disabled={pending || !valid || !validPitch}
-              onClick={async () => {
-                setPending(true)
-                try {
-                  await commit({ ...draft, pitchInches })
-                } catch (e) {
-                  setMessage((e as Error).message)
-                  setPending(false)
-                }
-              }}
-            >
-              <Check />
-              Save layout
-            </button>
+          <div className="layout-save" ref={actions}>
+            {alert && <p role="alert">{alert}</p>}
+            {(failed || photoCache.failed) && <p role="alert">{storageWarning}</p>}
+            <div className="row between modal-actions">
+              <button
+                className="outline"
+                disabled={busy}
+                onClick={() => (dirty ? project.askPhoto() : setPrompt(true))}
+              >
+                <Camera />
+                Change photo
+              </button>
+              {project.retry ? (
+                <button className="outline" disabled={busy} onClick={project.refresh}>
+                  Retry refresh
+                </button>
+              ) : (
+                <button
+                  className="primary"
+                  disabled={busy || !valid || !validPitch}
+                  onClick={() => {
+                    setMessage('')
+                    void project.submit(data)
+                  }}
+                >
+                  <Check />
+                  {busy ? 'Saving…' : 'Save layout'}
+                </button>
+              )}
+            </div>
           </div>
         </>
       )}
-      {message && <p role="alert">{message}</p>}
+      {prompt && message && <p role="alert">{message}</p>}
     </Modal>
   )
 }

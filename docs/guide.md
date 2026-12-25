@@ -14,7 +14,7 @@ Open **Settings** with the gear icon to inspect controller capabilities, change 
 2. Open **Effects** and choose **Upload photo** and select a picture of your house. A straight-on photo around dusk gives the best results. Your browser creates a scaled JPEG. If it can’t decode the image, try a JPEG or PNG.
 3. Tap corners in wiring order. Drag a handle to reposition it. Use **New run** for a gap without LEDs and **Undo** to reverse a step. Zoom in to trace tight corners. If the first light is at the other end, choose **Reverse** to flip the preview wiring order. Enter the approximate center-to-center spacing in inches to estimate the lit length (excluding gaps). Save the layout when finished.
 4. Pick an effect under **Effects** or open **Patterns**. On mobile, use **Controls** to adjust effect settings. Pattern controls appear below the LED strip. Hearts mark browser-local favorites. **Save scene** stores the design and its brightness on the PixLlama server for all paired devices.
-5. In **Preview**, edits stay on screen until you choose **Apply to lights**. Apply turns the segment on and sends the design once. To send edits as you make them, switch to **Live edit** over the house photo.
+5. In **Preview**, edits stay on screen until you choose **Apply to lights**. Apply turns the segment on and sends the design once. To send edits as you make them, switch to **Live edit** over the house photo. Changing tabs only changes the preview. Selecting a design or adjusting a control sends the change while Live edit is on.
 6. Use **Turn off** or **Turn on** in the toolbar to switch power while keeping the controller’s last effect. The pause icon on the photo only pauses the preview simulation. Manual edits apply immediately without fading, while leaving WLED’s default transition setting intact. Use WLED’s own web interface for firmware configuration and hardware settings.
 
 ### Edit a saved scene
@@ -29,7 +29,7 @@ Open **Effects → Manage effects**. On a phone, the button sits below the house
 
 1. Choose **Effects** or **Palettes**. Search by name or WLED slot number, or select **Hidden** to find new choices. The **Recommended** filter shows the original 23 effects or 15 palettes.
 2. Turn individual rows on or off. **Show all** enables every compatible entry on that tab, including entries outside the search results. **Reset** restores that tab’s recommended selection.
-3. Select **Save changes** to update both tabs across paired devices. **Cancel** discards your edits. The editor, playlist builder and Home picks use the new selection. Hiding something keeps the current design, saved scenes, playlist steps and browser favorites intact. Showing a favorite again brings it back to Home.
+3. Select **Save changes** to update both tabs across paired devices. If you cancel with unsaved edits, choose **Keep editing** or **Discard**. The editor, playlist builder and Home picks use the new selection. Hiding something keeps the current design, saved scenes, playlist steps and browser favorites intact. Showing a favorite again brings it back to Home.
 
 Use **2D** to find matrix effects. **Strip + 2D** effects work on a roofline. Matrix-only entries are listed for reference and cannot be enabled on a strip. **Audio** effects need audio input or sound simulation in WLED.
 
@@ -55,19 +55,27 @@ Open **Playlists** to browse all your saved playlists. The list marks the playin
 
 1. Choose **New playlist**. Give it a name and choose how many times to play it (**Loop** repeats until stopped).
 2. Choose from saved scenes, effects, and patterns. On mobile, tap **Add scene** to open the same library. **Scenes → Current design** adds the design you were editing. Each entry keeps its own copy, so deleting a saved scene later won’t affect the playlist.
-3. Drag a scene by its dotted handle to reorder it. On mobile, swipe the cards to scroll. You can also select a card and use the arrow buttons or press **Alt** (Option) + Left/Right arrow. Set **Duration** from 1 to 3,600 seconds. **Fade in** uses part of that duration, up to 30 seconds. Per-LED patterns switch instantly without fading.
+3. Drag a scene by its dotted handle to reorder it. On mobile, swipe the cards to scroll. You can also select a card and use the arrow buttons or press **Alt** (Option) + Left/Right arrow. Enter **Duration** in seconds or minutes and seconds. Both `90` and `1:30` mean a minute and a half. Durations range from 1 to 3,600 seconds. **Fade in** can be 0 to 30 seconds and must fit within the scene. Both fields accept tenths of a second, including decimal commas. Fix any scene marked **Check timing** before saving. Per-LED patterns switch instantly without fading.
 4. Press the play icon below the photo for a preview simulation. Drag the time slider to inspect a transition. The preview shows one pass on the timeline, with ticks at scene boundaries. Editing, previewing, importing, and saving leave your lights untouched.
 5. Choose **Save playlist** and then **Play on lights**. PixLlama checks every scene before applying the first one. Keep the server running—playback continues even when you close your browser or lock your phone. **Stop & turn off** cancels upcoming scenes and switches off the lights. If another app has taken control, PixLlama leaves its output alone. When a playlist finishes naturally, the final scene stays lit.
 
 You can edit a playing or paused PixLlama playlist. Choose **Save for next play** to update the saved playlist without changing the lights. **Playing earlier version** means the current run keeps its original scenes, timing and repeats. The new version starts the next time you start the playlist. Stop playback before deleting the playlist.
 
-PixLlama can store up to 32 playlists with up to 32 scenes each. Manual lighting commands take over immediately. Before each next step, PixLlama checks for controller state changes, a new WLED playlist, or lost access and stops if it detects a conflict. A server restart also ends playback, leaving the last design lit.
+PixLlama can store up to 32 playlists with up to 32 scenes each. Applying a design takes over once it passes the controller checks. If PixLlama rejects the design before sending it, the playlist keeps running. Before each next step, PixLlama checks for controller state changes, a new WLED playlist, or lost access and stops if it detects a conflict. A server restart also ends playback, leaving the last design lit.
+
+### Recover an interrupted edit
+
+If you reload the same signed-in tab, PixLlama reopens an unfinished playlist, layout, or Effect Library edit. Choose **Back to preview** from Home to return to your effect or pattern. Each keeps its own settings and scene name. Restoring a draft leaves Live edit off and sends nothing to the lights.
+
+Drafts use temporary browser storage in this tab. A layout draft includes its photo. Save before closing the tab, signing out, switching devices, or clearing browser data. If storage is unavailable or full, save before reloading.
+
+When another device saves, the layout and Effect Library editors keep your edits while fetching the latest studio. Review and save again. If the same settings may have changed, **Replace saved** overwrites the shared version. Choose **Keep editing** to cancel the replacement. To leave the shared version untouched and drop your draft, close the editor and choose **Discard**.
 
 ### Recover a playlist draft
 
 If another device saves while you edit, PixLlama checks the latest studio when you try to save or delete. Your draft stays open. If the check fails, choose **Retry refresh**. This only reads the latest data. Keep the editor open until you save or discard your draft.
 
-- If the change was elsewhere, review your draft and save again. This also works for new playlists and imports. To retry a deletion, choose **Delete playlist** and confirm again.
+- If the change was elsewhere, review your draft and save again. This also works for new playlists and imports. To retry a deletion, choose **Delete playlist** and confirm again. The prompt uses the saved name even after you type a new name.
 - If someone changed this playlist, choose **Save as copy** to keep both versions, or **Keep editing** to continue working on your draft. To use the other version, choose **Reload latest** and confirm **Discard**. You can then edit or delete the latest version.
 - If someone deleted the playlist, **Save as new** gives your draft a new playlist ID.
 - If playback changed, check which playlist is running. Choose **Save for next play** to leave the current run unchanged. A playing or paused playlist must be stopped before you can delete it.

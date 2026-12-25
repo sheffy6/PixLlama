@@ -235,6 +235,25 @@ export function createPlayer(output, isSavedVersion = () => true) {
     current = null
     error = ''
   }
+  // Take over inside the controller queue, only once the entire design passes
+  // preflight. A slow read must never interrupt a newer run or a pending stop.
+  async function takeOver(look, count, check, sceneId) {
+    const expected = current
+    let interrupted = false
+    try {
+      return await output.apply(look, count, check, undefined, sceneId, () => {
+        check()
+        if (current !== expected || current?.stopping)
+          fail('Playback changed. Check Now playing and try again.', 409)
+        interrupted = !!current
+        stop()
+      })
+    } catch (e) {
+      if (interrupted)
+        fail('Playlist stopped. ' + (e.status ? e.message : 'Check the lights.'), e.status || 502)
+      throw e
+    }
+  }
   function dismiss() {
     error = ''
   }
@@ -423,5 +442,5 @@ export function createPlayer(output, isSavedVersion = () => true) {
     const run = guard()
     return checkedCommand(run, () => output.brightness(percent, guard, run))
   }
-  return { start, stop, stopAndTurnOff, status, dismiss, transport, brightness }
+  return { start, stop, takeOver, stopAndTurnOff, status, dismiss, transport, brightness }
 }

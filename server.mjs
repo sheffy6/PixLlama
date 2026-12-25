@@ -687,8 +687,7 @@ export async function createStudio({
             const { id } = (await input()) || {}
             const scene = project.scenes.find((s) => s.id === id)
             if (!scene) fail(404, 'Scene unavailable.')
-            player.stop()
-            const { ok, on, effect, reverse } = await output.apply(
+            const { ok, on, effect, reverse } = await player.takeOver(
               scene.look,
               describe(await read()).count,
               check,
@@ -791,8 +790,7 @@ export async function createStudio({
           if (!validLook(look)) fail(400, 'Invalid effect settings.')
           if ((live || quick || sceneId) && player.status().id)
             fail(409, 'A playlist is playing. Use Apply to lights to take over.')
-          player.stop()
-          return json(await output.apply(look, count, check, undefined, sceneId))
+          return json(await player.takeOver(look, count, check, sceneId))
         }
         fail(404, 'Unknown request.')
       }
