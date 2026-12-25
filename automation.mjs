@@ -50,9 +50,10 @@ export function automationAccess(dataDir) {
 }
 
 export function playback(player, lists = []) {
-  const status = player.status()
+  const status = player.automationStatus()
   return {
     playing: status.id ? status : null,
+    ...(status.overridden && { manual: player.status() }),
     error: status.error || null,
     playlists: lists.map(({ id, name }) => ({ id, name })),
   }
@@ -62,9 +63,9 @@ export async function control(player, lists = [], command, check) {
   const { action, id, name, runId } = command || {}
   const only = (field) => Object.keys(command).every((k) => k === 'action' || k === field)
   if (action === 'stop' && only('runId') && (runId === undefined || typeof runId === 'string')) {
-    const active = player.status()
+    const active = player.automationStatus()
     if (active.id && !active.automated) fail(409, 'A manual playlist is playing. Stop it in PixLlama.')
-    const { offConfirmed } = await player.stopAndTurnOff(runId, check)
+    const { offConfirmed } = await player.stopAndTurnOff(runId, check, true)
     return { offConfirmed }
   }
   if (

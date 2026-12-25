@@ -31,6 +31,7 @@ async function exercise(engine, phone) {
     await page.goto(f.url)
     await tap('Effects')
     await page.locator('.status.online').waitFor()
+    if (phone) await tap('Photo and layout')
     await tap('Edit layout')
     await page.getByLabel('LED spacing in inches').fill('4')
     await tap('Save layout')

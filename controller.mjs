@@ -148,7 +148,9 @@ export async function lightOutput({
       reject(e.message)
     }
     checkPlaylist(d)
-    beforeWrite?.()
+    // Check the previous owner against the same fresh read used for preflight.
+    // A direct manual look can also track output without being a playlist cue.
+    const tracker = beforeWrite?.((prior) => checkRun(d, prior)) ?? run
     if (command) {
       if (run) command.tt = Math.round(10 * run.list.cues[run.index].fade)
       const desired = command.seg[0]
@@ -168,7 +170,7 @@ export async function lightOutput({
             )))
       )
         reject('WLED did not confirm these settings. Check the controller.', 502)
-      if (run) run.last = runState({ ...d, state: result }, seg)
+      if (tracker) tracker.last = runState({ ...d, state: result }, seg)
       scene = sceneId && { id: sceneId, look, key: sceneKey({ ...d, state: result }) }
       await remember(null)
       return applied(d, d.effects[seg.fx], seg)
@@ -199,7 +201,7 @@ export async function lightOutput({
       stopped(d, state)
       await lists.capture(d)
       seg = verify(state, bri, id)
-      if (run) run.last = runState({ ...d, state }, seg)
+      if (tracker) tracker.last = runState({ ...d, state }, seg)
     }
     if (!dimOnly || !seg.frz) {
       const colors = pixels(look.blocks, count).map((c) => c.slice(1))
@@ -211,14 +213,14 @@ export async function lightOutput({
         stopped(d, result)
         seg = verify(result, bri, id)
         if (!seg.frz) reject('WLED did not hold the individual LED colors.', 502)
-        if (run) run.last = runState({ ...d, state: result }, seg)
+        if (tracker) tracker.last = runState({ ...d, state: result }, seg)
         // Retain ownership if a later chunk fails, but never reuse partial data.
         if (i === 0 && count > 256)
           manual = { look, signature: signature(d, seg), count, incomplete: true }
       }
     }
     await remember({ look, signature: signature(d, seg), count, off: false })
-    if (run) run.last = runState({ ...d, state: { ...d.state, bri } }, seg)
+    if (tracker) tracker.last = runState({ ...d, state: { ...d.state, bri } }, seg)
     scene = sceneId && { id: sceneId, look, key: sceneKey(d, seg) }
     return applied(d, 'Custom pattern', seg)
   }

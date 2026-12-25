@@ -16,10 +16,12 @@ try {
       await page.goto(f.url)
       await page.waitForTimeout(850)
       await page.screenshot({ path: '/tmp/pixllama-' + name + '.png', scale: 'css' })
+      await page.getByRole('button', { name: 'Effects', exact: true }).click()
       if (name === 'mobile') {
         await page.getByText('Controls', { exact: true }).tap()
         await page.screenshot({ path: '/tmp/pixllama-mobile-controls.png', scale: 'css' })
       }
+      if (name === 'mobile') await page.getByRole('button', { name: 'Photo and layout' }).tap()
       await page.getByRole('button', { name: 'Edit layout' }).click({ timeout: 3000 })
       await page.waitForTimeout(350)
       await page.screenshot({ path: '/tmp/pixllama-' + name + '-edit.png', scale: 'css' })

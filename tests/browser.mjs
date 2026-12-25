@@ -140,6 +140,7 @@ async function exercise(engine, options, phone) {
     await modal.waitFor({ state: 'hidden' })
     await button('My scenes')
     await button('Ice roof Twinklefox')
+    if (phone) await button('Photo and layout')
     await button('Upload photo')
     await page.locator('input[type=file]').setInputFiles({
       name: 'local-photo.png',
@@ -206,6 +207,7 @@ async function exercise(engine, options, phone) {
     await page.reload()
     await button('Effects')
     await page.locator('.preview img[alt="Your house"]').waitFor()
+    if (phone) await button('Photo and layout')
     await button('Edit layout')
     assert.equal(await trace.locator('span').count(), 5)
     assert.equal(await spacing.inputValue(), '3')

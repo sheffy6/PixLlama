@@ -42,13 +42,21 @@ Send POST bodies as `application/json`. Every successful request includes playba
 }
 ```
 
-The scene index starts at zero. A repeat count of zero loops indefinitely. Retrying Start for the same active automated playlist preserves its position and run ID. Automation cannot take over or stop a manually started PixLlama playlist. A different playlist requires an explicit Stop first. An ambiguous name returns HTTP 409. Missing playlists return 404. Inspect the error message before retrying.
+The scene index starts at zero. A repeat count of zero loops indefinitely. Retrying Start for the same active automated playlist preserves its position and run ID. An independent manual playlist is protected from automation starts and stops. Changing from one active automation to another requires an explicit Stop first. An ambiguous name returns HTTP 409. Missing playlists return 404. Inspect the error message before retrying.
 
 If another run is active, a Stop with a mismatched `runId` returns HTTP 409 and leaves that run alone. If playback is already idle, Stop returns HTTP 200 with `playing: null` and `offConfirmed: false`, even for a previously valid run ID. It sends no command to WLED. Always check `offConfirmed` before reporting that the lights are off.
 
 Stop cancels upcoming scenes and asks WLED to turn off after checking the last confirmed output. If PixLlama detects another app’s changes, it stops advancing and reports the conflict. WLED does not offer an atomic check and power change. Another app can still write between those operations. A controller failure can leave the lights on. Check **Now playing** or WLED if power-off was not confirmed.
 
 When idle, `playing` is `null`. Idle does not guarantee darkness. A completed playlist leaves the last scene on, a manual command takes over, and restarting PixLlama ends its timer. Stop while idle sends no command. Use a **Loop** playlist for a timed show and keep an independent power-off action if you require lights out even after a server outage.
+
+## While someone overrides a schedule
+
+If a person switches playlists or applies a design during an automated run, `playing` retains the scheduled playlist ID and run ID with `paused: true` and `overridden: true`. This lets the original scheduled Stop reach the correct lights. The additional `manual` field describes the manual playlist, if any, and its `override` policy. A single effect or pattern has no manual playlist ID. Check `playing.overridden` before displaying the scheduled name as the current output.
+
+- With the default `next` policy, the next Start received by PixLlama replaces the manual output. This includes a Start for the same playlist. Use the new run ID for that event’s Stop. Reading status alone never triggers a handoff.
+- During a timed or indefinite hold, Start returns HTTP 409. A timed or user-requested resume restores the suspended run with its original ID and remaining scene time. A later edit to the saved playlist takes effect on the next fresh start.
+- An explicit Stop for that schedule ends the hold and checks the current output before switching off, regardless of duration. A mismatched run ID cannot stop the replacement. A client that sends Stop followed by Start will still switch the lights off between those commands.
 
 ## Try one Home Assistant action
 

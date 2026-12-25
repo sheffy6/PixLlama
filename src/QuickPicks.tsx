@@ -73,10 +73,16 @@ export function QuickPicks({
   const choices = favorites.length
     ? favorites
     : [...playlists.slice(0, 2), ...scenes, ...suggestions].slice(0, 4)
-  const blocked = !controller
+  const current = player.status.id
+  const switching = (item: Pick) => current && item.kind === 'Playlist' && item.id !== current
+  const hint = !controller
     ? 'Connect WLED to play your picks.'
-    : player.status.id
-      ? 'Stop the playlist to play a different pick.'
+    : current
+      ? choices.some(switching)
+        ? player.status.automated
+          ? 'Switching overrides the schedule until its next event.'
+          : 'Switch playlists without turning off the lights.'
+        : 'Use Playlists to switch shows, or Apply to lights in the editor.'
       : ''
   return (
     <section className="quick-picks" aria-labelledby="picks-title">
@@ -88,21 +94,33 @@ export function QuickPicks({
         </button>
       </div>
       <p>
-        {blocked ||
+        {hint ||
           (controller?.on ? 'Play directly on your lights.' : 'Choose a pick to turn on the lights.')}
       </p>
       <div className="pick-grid">
         {choices.map((item) => (
           <button
             key={keyOf(item)}
-            disabled={!!blocked || player.busy}
-            aria-label={'Play ' + item.kind.toLowerCase() + ' ' + item.name + ' on lights'}
+            disabled={!player.canPlay || (!!current && !switching(item))}
+            aria-label={
+              switching(item)
+                ? 'Switch to ' + item.name
+                : 'Play ' + item.kind.toLowerCase() + ' ' + item.name + ' on lights'
+            }
             onClick={() => play(item)}
           >
-            <Lights look={item.look} paused={paused || !!blocked} />
+            <Lights look={item.look} paused={paused || !!current || !controller} />
             <span className="row between">
               <span>
-                <small>{item.kind}</small>
+                <small>
+                  {switching(item)
+                    ? 'Switch to'
+                    : item.kind === 'Playlist' && current === item.id
+                      ? player.status.paused
+                        ? 'Paused'
+                        : 'Playing'
+                      : item.kind}
+                </small>
                 <strong>{item.name}</strong>
               </span>
               <Play fill="currentColor" />

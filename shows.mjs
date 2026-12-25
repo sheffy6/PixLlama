@@ -225,30 +225,93 @@ export async function paletteBank(ids, page) {
   return bank
 }
 
-// One server-owned timer per controller. Each step is serialized with normal
+// One active playlist and at most one suspended schedule per controller.
+// The server owns both timers. Each step is serialized with normal
 // commands, and a stop invalidates even a step waiting on a status read.
 export function createPlayer(output, isSavedVersion = () => true) {
   let current = null,
+    hold = null,
     error = ''
-  function stop() {
-    if (current) clearTimeout(current.timer)
+  function cancelHold() {
+    clearTimeout(hold?.timer)
+    hold = null
+  }
+  function endRun() {
+    clearTimeout(current?.timer)
     current = null
     error = ''
+  }
+  function stop() {
+    cancelHold()
+    endRun()
+  }
+  function revokeAutomation() {
+    cancelHold()
+    if (current?.automated) endRun()
+  }
+  function conflict() {
+    fail('Playback changed. Check Now playing and try again.', 409)
+  }
+  // Keep the original snapshot, credential and automation run ID. Home
+  // Assistant can still address its scheduled stop after a manual detour.
+  function suspend() {
+    if (!current?.automated) return
+    const { list, runId, count, check, index, cycle, step } = current
+    hold = {
+      id: randomUUID(),
+      policy: 'next',
+      scheduled: {
+        list,
+        runId,
+        count,
+        check,
+        index,
+        cycle,
+        step,
+        left: current.ready ? remaining(current) : undefined,
+      },
+    }
+  }
+  function overrideStatus(timed) {
+    if (!hold) return {}
+    const { id, policy, until, scheduled } = hold
+    return {
+      override: {
+        id,
+        policy,
+        playlistId: scheduled.list.id,
+        name: scheduled.list.name,
+        ...(timed && until && { remainingMs: Math.max(0, until - Date.now()) }),
+      },
+    }
   }
   // Take over inside the controller queue, only once the entire design passes
   // preflight. A slow read must never interrupt a newer run or a pending stop.
   async function takeOver(look, count, check, sceneId) {
-    const expected = current
-    let interrupted = false
+    const expected = current,
+      priorHold = hold
+    let interrupted = false,
+      tracker
+    const guard = () => {
+      check()
+      if (tracker && (hold?.output !== tracker || tracker.stopping)) conflict()
+    }
     try {
-      return await output.apply(look, count, check, undefined, sceneId, () => {
+      return await output.apply(look, count, guard, undefined, sceneId, () => {
         check()
-        if (current !== expected || current?.stopping)
-          fail('Playback changed. Check Now playing and try again.', 409)
+        if (current !== expected || hold !== priorHold || current?.stopping || hold?.output?.stopping)
+          conflict()
         interrupted = !!current
-        stop()
+        suspend()
+        endRun()
+        if (hold) {
+          tracker = { started: true }
+          hold.output = tracker
+          return tracker
+        }
       })
     } catch (e) {
+      if (tracker && tracker === hold?.output && !tracker.stopping) cancelHold()
       if (interrupted)
         fail('Playlist stopped. ' + (e.status ? e.message : 'Check the lights.'), e.status || 502)
       throw e
@@ -265,10 +328,12 @@ export function createPlayer(output, isSavedVersion = () => true) {
     return run.paused ? run.left : Math.max(0, run.deadline - performance.now())
   }
   function status(timed = false) {
-    if (!current) return { error }
+    if (!current) return { error, ...overrideStatus(timed) }
     const { list, index, cycle } = current
     const next = nextIndex(current)
     return {
+      ...overrideStatus(timed),
+      ...(error && { error }),
       runId: current.runId,
       ...(!isSavedVersion(list) && { savedChanges: true }),
       automated: current.automated,
@@ -288,12 +353,31 @@ export function createPlayer(output, isSavedVersion = () => true) {
       ...(timed && current.ready && { remainingMs: Math.round(remaining(current)) }),
     }
   }
+  // The automation endpoint addresses the suspended schedule. The studio
+  // addresses the visible manual playlist. Unrelated manual runs stay private.
+  function automationStatus() {
+    if (!hold) return status()
+    const { list, runId } = hold.scheduled
+    return {
+      id: list.id,
+      name: list.name,
+      runId,
+      paused: true,
+      automated: true,
+      overridden: true,
+      ...(error && { error }),
+      stopping: !!(current ?? hold.output)?.stopping,
+    }
+  }
   // Only an explicit Stop should switch off the lights. A handoff, a
   // completed loop or a revoked session just cancels future cues.
-  async function stopAndTurnOff(runId, check) {
-    const run = current
+  async function stopAndTurnOff(runId, check, automated = false) {
+    const scheduled = automated ? hold?.scheduled : undefined
+    const run = current ?? (scheduled ? hold.output : undefined)
+    const owns = () => current === run || hold?.output === run
     if (!run) return { ...status(), offConfirmed: false }
-    if (runId !== undefined && runId !== run.runId) fail('Another playlist is now playing.', 409)
+    if (runId !== undefined && runId !== (scheduled || run).runId)
+      fail('Another playlist is now playing.', 409)
     check()
     // A pending first read will fail its active() check before any write.
     if (!run.started) {
@@ -304,14 +388,14 @@ export function createPlayer(output, isSavedVersion = () => true) {
     // A second Stop waits for the same WLED confirmation. Keep the run
     // visible until then so observers don't refresh power state too early.
     run.stopping ??= output.turnOffRun(run, () => {
-      if (current !== run) fail('Playback changed. Check the lights.', 409)
+      if (!owns()) fail('Playback changed. Check the lights.', 409)
       check()
     })
     try {
       await run.stopping
-      if (run === current) stop()
+      if (owns()) stop()
     } catch (e) {
-      if (run === current) {
+      if (owns()) {
         stop()
         error =
           e.status === 409
@@ -324,23 +408,67 @@ export function createPlayer(output, isSavedVersion = () => true) {
     }
     return { ...status(), offConfirmed: true }
   }
-  async function start(list, count, check, automated = false) {
-    // A retried automation trigger is safe only after a confirmed first cue.
-    if (
-      automated &&
-      current?.automated &&
-      current.ready &&
-      !current.stopping &&
-      current.list.id === list.id
-    )
-      return status()
-    if (current) fail('Stop the current playlist before starting another.', 409)
-    stop()
-    const run = { list, runId: randomUUID(), cycle: 1, index: 0, automated, step: 0, paused: false }
-    current = run
+  async function start(list, count, check, automated = false, switchFrom) {
+    if (switchFrom) {
+      controls(switchFrom.runId, switchFrom.step, check)
+      if (current.list.id === list.id) conflict()
+    } else if (automated && hold) {
+      if (hold.policy !== 'next')
+        fail('Manual override is active. Resume the scheduled playlist in PixLlama.', 409)
+    } else if (current) {
+      if (
+        automated &&
+        current.automated &&
+        current.ready &&
+        !current.stopping &&
+        current.list.id === list.id
+      )
+        return status()
+      fail('A playlist is already playing. Refresh to switch playlists.', 409)
+    }
+    return begin(list, count, check, { automated, switchFrom })
+  }
+  async function begin(list, count, check, { automated, switchFrom, resume, requestCheck }) {
+    let prior = current,
+      priorHold = hold
+    const run = {
+      list,
+      check,
+      automated,
+      paused: false,
+      runId: resume?.runId ?? randomUUID(),
+      index: resume?.index ?? 0,
+      cycle: resume?.cycle ?? 1,
+      step: resume ? resume.step + 1 : 0,
+    }
+    // Fresh starts are visible immediately so Stop can cancel a pending read.
+    // Replacements leave the prior timer and controls untouched until commit.
+    let staged = !!(prior || priorHold)
+    if (!staged) {
+      stop()
+      current = run
+    }
     function active() {
-      if (run !== current || run.stopping) fail('Playback stopped.', 409)
+      if (staged) {
+        if (current !== prior || hold !== priorHold || prior?.stopping || priorHold?.output?.stopping)
+          conflict()
+        if (switchFrom) controls(switchFrom.runId, switchFrom.step, check)
+        requestCheck?.()
+      } else if (run !== current || run.stopping) fail('Playback stopped.', 409)
       check()
+    }
+    function commit(verify) {
+      active()
+      if (!resume && !isSavedVersion(list)) fail('Refresh to play the latest saved playlist.', 409)
+      if (!staged) return
+      verify(prior ?? priorHold.output)
+      if (automated) cancelHold()
+      else suspend()
+      endRun()
+      current = run
+      if (hold) hold.output = undefined
+      staged = false
+      prior = priorHold = null
     }
     function schedule(ms) {
       run.left = ms
@@ -353,7 +481,12 @@ export function createPlayer(output, isSavedVersion = () => true) {
     }
     function advance(requestCheck) {
       const next = nextIndex(run)
-      if (next === undefined) return stop()
+      if (next === undefined) {
+        // A finite manual playlist leaves its final look in place until the
+        // schedule resumes, just like an individually applied effect.
+        if (hold) hold.output = { started: true, last: run.last }
+        return endRun()
+      }
       if (!next) run.cycle++
       run.index = next
       run.step++
@@ -377,20 +510,69 @@ export function createPlayer(output, isSavedVersion = () => true) {
             requestCheck?.()
           },
           run,
+          undefined,
+          first ? commit : undefined,
         )
         active()
         run.ready = true
-        schedule(Math.max(100, cue.seconds * 1000 - (performance.now() - began)))
+        const duration = first && resume?.left != null ? resume.left : cue.seconds * 1000
+        schedule(Math.max(100, duration - (performance.now() - began)))
       } catch (e) {
         if (current === run && !run.stopping) {
           stop()
           error = e.status ? e.message : 'Check the controller before restarting.'
+          if (first && (switchFrom || resume)) error = 'Playback stopped. ' + error
         }
         if (first || requestCheck) throw e
       }
     }
     await step(true)
     return status()
+  }
+  async function resumeSchedule(id, check) {
+    if (!hold || id !== hold.id) conflict()
+    const saved = hold.scheduled
+    check()
+    try {
+      return await begin(saved.list, saved.count, saved.check, {
+        automated: true,
+        resume: saved,
+        requestCheck: check,
+      })
+    } catch (e) {
+      if (hold?.id === id && e.code === 'RUN_CHANGED') {
+        stop()
+        error = e.message
+      }
+      throw e
+    }
+  }
+  function override(id, policy, check) {
+    if (!hold || hold.id !== id || (current ?? hold.output)?.stopping) conflict()
+    if (!['next', '15', '30', '60', 'manual'].includes(policy))
+      fail('Choose a manual override duration.')
+    check()
+    clearTimeout(hold.timer)
+    // A fresh identity invalidates an earlier timer even if its WLED read is in progress.
+    const next = { id: randomUUID(), policy, scheduled: hold.scheduled, output: hold.output }
+    hold = next
+    error = ''
+    if (policy !== 'next' && policy !== 'manual') {
+      const ms = Number(policy) * 60000
+      next.until = Date.now() + ms
+      next.timer = setTimeout(async () => {
+        try {
+          await resumeSchedule(next.id, () => {})
+        } catch (e) {
+          if (hold !== next) return
+          next.policy = 'manual'
+          delete next.until
+          error = 'Couldn’t resume the schedule. ' + (e.status ? e.message : 'Check the controller.')
+        }
+      }, ms)
+      next.timer.unref()
+    }
+    return status(true)
   }
   function controls(runId, step, check) {
     const run = current
@@ -406,7 +588,12 @@ export function createPlayer(output, isSavedVersion = () => true) {
     try {
       return await command()
     } catch (e) {
-      if (run && current === run && !run.stopping && e.code === 'RUN_CHANGED') {
+      if (
+        run &&
+        (current === run || hold?.output === run) &&
+        !run.stopping &&
+        e.code === 'RUN_CHANGED'
+      ) {
         stop()
         error = e.message
       }
@@ -438,9 +625,25 @@ export function createPlayer(output, isSavedVersion = () => true) {
       check()
       if (runId) return controls(runId, step, check)
       if (current) fail('A playlist started. Check Now playing.', 409)
+      if (hold?.output !== prior || prior?.stopping) conflict()
+      return prior
     }
+    const prior = hold?.output
     const run = guard()
     return checkedCommand(run, () => output.brightness(percent, guard, run))
   }
-  return { start, stop, takeOver, stopAndTurnOff, status, dismiss, transport, brightness }
+  return {
+    start,
+    stop,
+    takeOver,
+    stopAndTurnOff,
+    status,
+    automationStatus,
+    revokeAutomation,
+    override,
+    resumeSchedule,
+    dismiss,
+    transport,
+    brightness,
+  }
 }

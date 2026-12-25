@@ -79,7 +79,7 @@ main.shell.watching {
 .playing-panel .power[aria-label='Turn lights on'] svg {
   color: inherit;
 }
-.playing-panel small {
+.playing-panel > small {
   color: var(--muted);
   margin-top: -12px;
 }
@@ -484,7 +484,7 @@ main.shell.watching {
   }
   .watching .player-title,
   .watching .overlay .icon {
-    min-height: 42px;
+    min-height: 44px;
   }
   .watching .overlay .icon {
     width: 44px;
@@ -514,5 +514,85 @@ main.shell.watching {
   }
   .pick-grid strong {
     font-size: 14px;
+  }
+}
+
+.house-tools .outline {
+  width: 100%;
+  height: 50px;
+  justify-content: flex-start;
+  margin-top: 10px;
+}
+@media (max-width: 840px) {
+  /* Keep the central roofline clear. Place the large mode buttons below it. */
+  main:not(.watching) .preview:not(.folded) {
+    min-height: 144px;
+  }
+  main:not(.watching) .preview:not(.folded) .top {
+    top: auto;
+    bottom: 6px;
+  }
+  main:not(.watching) .preview .bottom {
+    top: 6px;
+    bottom: auto;
+  }
+  main:not(.watching) .preview .icon.watch-choice svg {
+    display: block;
+  }
+  main:not(.watching) .preview .glass {
+    height: 44px;
+    font-size: 14px;
+  }
+  main:not(.watching) .preview .icon {
+    width: 44px;
+  }
+  .preview .glass.icon svg.lucide {
+    width: 19px;
+    height: 19px;
+  }
+  main:not(.watching) .preview .mode.glass {
+    height: 52px;
+    flex: 1;
+    max-width: 256px;
+    margin-right: auto;
+  }
+  .preview .mode.glass button {
+    padding: 0 4px;
+    font-size: 14px;
+    flex: 1 0 auto;
+  }
+  .preview .mode button:before,
+  .preview button.glass:before {
+    display: none;
+  }
+  main .preview.folded {
+    height: 54px;
+    aspect-ratio: auto;
+    background: var(--surface);
+  }
+  .preview.folded .top {
+    inset: 1px 4px 1px 1px;
+  }
+  .preview.folded .glass {
+    background: transparent;
+    border-color: transparent;
+  }
+  .preview.folded .fold-preview {
+    background: #423659;
+  }
+  .light-actions button {
+    height: 44px;
+  }
+  .gallery .filters button {
+    min-height: 40px;
+  }
+}
+@media (max-width: 350px) {
+  .preview .mode.glass button {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .preview .mode.glass button svg.lucide {
+    width: 13px;
   }
 }

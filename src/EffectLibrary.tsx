@@ -130,6 +130,10 @@ export function EffectLibrary(
         return true
     }
   })
+  const filtered = !!query.trim() || filter !== 'All'
+  const compatible = matches.filter(available)
+  const hidden = compatible.filter((item) => !visible(item))
+  const modified = compatible.filter((item) => keyOf(item) in values)
   function change(next: Record<string, boolean>) {
     setDraft({ ...draft, [kind]: next })
   }
@@ -241,23 +245,30 @@ export function EffectLibrary(
             {library.busy ? 'Reading WLED…' : count + ' of ' + enabled.length + ' shown'}
           </span>
           <button
-            disabled={busy || library.busy || count === enabled.length}
-            title={'Show all compatible ' + kind}
+            disabled={busy || library.busy || !hidden.length}
+            title={(filtered ? 'Show matching ' : 'Show all compatible ') + kind}
             onClick={() => {
               const next = { ...values }
-              for (const item of enabled) setItem(next, item, true)
+              for (const item of hidden) setItem(next, item, true)
               change(next)
             }}
           >
-            Show all
+            {filtered ? 'Show matching (' + hidden.length + ')' : 'Show all'}
           </button>
           <button
-            disabled={busy || !Object.keys(values).length}
-            onClick={() => change({})}
-            title={'Restore recommended ' + kind}
+            disabled={
+              busy || library.busy || (filtered ? !modified.length : !Object.keys(values).length)
+            }
+            onClick={() => {
+              if (!filtered) return change({})
+              const next = { ...values }
+              for (const item of modified) delete next[keyOf(item)]
+              change(next)
+            }}
+            title={'Restore recommended visibility for ' + (filtered ? 'matching ' : '') + kind}
           >
-            <RotateCcw />
-            Reset
+            {!filtered && <RotateCcw />}
+            {filtered ? 'Reset matching' : 'Reset'}
           </button>
         </div>
         {library.warning && <p className="library-warning">{library.warning}</p>}

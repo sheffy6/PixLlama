@@ -650,3 +650,70 @@ test('a failed controller confirmation after takeover reports the stopped playli
   assert.equal(f.writes.length, 2)
   assert.equal((await f.api('show')).id, undefined)
 })
+
+test('switch preflights every cue and hands off from playing or paused without powering off', async (t) => {
+  const f = await setup(t)
+  const { targetId, count } = await f.api('controller')
+  const saved = { ...list, repeats: 0, cues: [{ ...cue, seconds: 60 }] }
+  const [a] = (await f.save(saved)).playlists
+  const [b] = (await f.save({ ...saved, name: 'Other', cues: [{ ...saved.cues[0], look: custom }] }, 1))
+    .playlists
+  const tooBig = { ...custom, blocks: [{ length: 340, color: '#abcdef' }] }
+  const [bad] = (await f.save({ ...list, cues: [cue, { ...cue, look: tooBig }] }, 2)).playlists
+  const change = ({ runId, step }, id, code = 200) =>
+    f.api('show', { action: 'switch', runId, step, id, revision: 3, count, targetId }, code)
+  const first = await f.start(a.id, 3)
+  await change(first, bad.id, 409)
+  assert.deepEqual(await f.api('show'), first)
+  assert.equal(f.writes.length, 1)
+  const second = await change(first, b.id)
+  assert.equal(second.id, b.id)
+  const paused = await f.api('show', { action: 'pause', runId: second.runId, step: second.step })
+  const n = f.writes.length
+  await change(first, a.id, 409)
+  await change(second, a.id, 409)
+  await change(paused, bad.id, 409)
+  assert.deepEqual(await f.api('show?timing=1'), paused)
+  assert.equal(f.writes.length, n)
+  const third = await change(paused, a.id)
+  assert.equal(third.paused, false)
+  assert.notEqual(third.runId, first.runId)
+  assert.ok(f.writes.every((w) => w.on !== false))
+  assert.equal(f.writes.length, n + 1)
+})
+
+test('a stop during switch preflight cancels the incoming playlist', async (t) => {
+  const waiting = Promise.withResolvers(),
+    gate = Promise.withResolvers()
+  let block = false
+  const f = await setup(t, {
+    beforeReadReply: async () => {
+      if (block) {
+        waiting.resolve()
+        await gate.promise
+      }
+    },
+  })
+  const { count, targetId } = await f.api('controller')
+  const [a] = (await f.save({ ...list, cues: [{ ...cue, seconds: 60 }] })).playlists
+  const [b] = (await f.save(list, 1)).playlists
+  const { runId, step } = await f.start(a.id, 2)
+  block = true
+  const changing = f.api(
+    'show',
+    { action: 'switch', runId, step, id: b.id, count, targetId, revision: 2 },
+    409,
+  )
+  await waiting.promise
+  const stopping = f.api('show', { action: 'stop', runId })
+  try {
+    for (let n = 0; n < 30 && !(await f.api('show')).stopping; n++) await delay(10)
+    assert.ok((await f.api('show')).stopping)
+  } finally {
+    gate.resolve()
+  }
+  await changing
+  assert.ok((await stopping).offConfirmed)
+  assert.equal(f.writes.length, 2)
+  assert.equal(f.device.state.on, false)
+})

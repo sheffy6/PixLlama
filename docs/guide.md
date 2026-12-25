@@ -11,9 +11,9 @@ Open **Settings** with the gear icon to inspect controller capabilities, change 
 ## Using the editor
 
 1. Open PixLlama on the computer running the server. To use your own phone or another browser, see [Admin sign-in](#admin-sign-in).
-2. Open **Effects** and choose **Upload photo** and select a picture of your house. A straight-on photo around dusk gives the best results. Your browser creates a scaled JPEG. If it can’t decode the image, try a JPEG or PNG.
+2. Open **Effects**. On a phone, tap the three dots for **Photo and layout**. Choose **Upload photo** and select a picture of your house. A straight-on photo around dusk gives the best results. Your browser creates a scaled JPEG. If it can’t decode the image, try a JPEG or PNG.
 3. Tap corners in wiring order. Drag a handle to reposition it. Use **New run** for a gap without LEDs and **Undo** to reverse a step. Zoom in to trace tight corners. If the first light is at the other end, choose **Reverse** to flip the preview wiring order. Enter the approximate center-to-center spacing in inches to estimate the lit length (excluding gaps). Save the layout when finished.
-4. Pick an effect under **Effects** or open **Patterns**. On mobile, use **Controls** to adjust effect settings. Pattern controls appear below the LED strip. Hearts mark browser-local favorites. **Save scene** stores the design and its brightness on the PixLlama server for all paired devices.
+4. Pick an effect under **Effects** or open **Patterns**. On a phone, tap the up arrow beside **Live edit** to collapse the house preview while browsing. Tap the down arrow to restore it. **Preview** and **Live edit** stay visible either way. Use **Controls** to adjust effect settings. Pattern controls appear below the LED strip. Hearts mark browser-local favorites. **Save scene** stores the design and its brightness on the PixLlama server for all paired devices.
 5. In **Preview**, edits stay on screen until you choose **Apply to lights**. Apply turns the segment on and sends the design once. To send edits as you make them, switch to **Live edit** over the house photo. Changing tabs only changes the preview. Selecting a design or adjusting a control sends the change while Live edit is on.
 6. Use **Turn off** or **Turn on** in the toolbar to switch power while keeping the controller’s last effect. The pause icon on the photo only pauses the preview simulation. Manual edits apply immediately without fading, while leaving WLED’s default transition setting intact. Use WLED’s own web interface for firmware configuration and hardware settings.
 
@@ -28,7 +28,7 @@ If someone else changes the same scene while you edit, you can save your draft a
 Open **Effects → Manage effects**. On a phone, the button sits below the house photo. You can also open **Color palette → Manage palettes** from the controls of an effect that uses palettes. Opening the library ends Live edit and leaves the lights as they are.
 
 1. Choose **Effects** or **Palettes**. Search by name or WLED slot number, or select **Hidden** to find new choices. The **Recommended** filter shows the original 23 effects or 15 palettes.
-2. Turn individual rows on or off. **Show all** enables every compatible entry on that tab, including entries outside the search results. **Reset** restores that tab’s recommended selection.
+2. Turn individual rows on or off. With a search or filter active, **Show matching** enables only compatible results. The number shows how many hidden entries will change. **Reset matching** restores the recommended visibility of those results. Clear the search and choose **All** to use **Show all** or **Reset** for the entire tab.
 3. Select **Save changes** to update both tabs across paired devices. If you cancel with unsaved edits, choose **Keep editing** or **Discard**. The editor, playlist builder and Home picks use the new selection. Hiding something keeps the current design, saved scenes, playlist steps and browser favorites intact. Showing a favorite again brings it back to Home.
 
 Use **2D** to find matrix effects. **Strip + 2D** effects work on a roofline. Matrix-only entries are listed for reference and cannot be enabled on a strip. **Audio** effects need audio input or sound simulation in WLED.
@@ -58,6 +58,8 @@ Open **Playlists** to browse all your saved playlists. The list marks the playin
 3. Drag a scene by its dotted handle to reorder it. On mobile, swipe the cards to scroll. You can also select a card and use the arrow buttons or press **Alt** (Option) + Left/Right arrow. Enter **Duration** in seconds or minutes and seconds. Both `90` and `1:30` mean a minute and a half. Durations range from 1 to 3,600 seconds. **Fade in** can be 0 to 30 seconds and must fit within the scene. Both fields accept tenths of a second, including decimal commas. Fix any scene marked **Check timing** before saving. Per-LED patterns switch instantly without fading.
 4. Press the play icon below the photo for a preview simulation. Drag the time slider to inspect a transition. The preview shows one pass on the timeline, with ticks at scene boundaries. Editing, previewing, importing, and saving leave your lights untouched.
 5. Choose **Save playlist** and then **Play on lights**. PixLlama checks every scene before applying the first one. Keep the server running—playback continues even when you close your browser or lock your phone. **Stop & turn off** cancels upcoming scenes and switches off the lights. If another app has taken control, PixLlama leaves its output alone. When a playlist finishes naturally, the final scene stays lit.
+
+To switch, open another playlist, preview it if you like, and choose **Switch to** followed by its name. Save any edits first. You can also switch from a playlist in **Quick picks** or **Favorites**. Switching starts the first scene without a power-off command. If a scene fails the initial checks, the previous playlist stays playing or paused. If WLED loses contact during a write, check the lights before trying again.
 
 You can edit a playing or paused PixLlama playlist. Choose **Save for next play** to update the saved playlist without changing the lights. **Playing earlier version** means the current run keeps its original scenes, timing and repeats. The new version starts the next time you start the playlist. Stop playback before deleting the playlist.
 
@@ -92,6 +94,18 @@ Choose **Playlists → Import from WLED**. Select a playlist to preview an edita
 
 The importer reads supported RGB designs, timing, and repeat counts, and lists skipped presets along with any adjustments. Overlapping full-strip layers use the first layer only, and longer presets are trimmed to the connected strip. Independent segments, macros, and nested playlists are skipped; shuffle and end actions are omitted. For custom WLED palettes, PixLlama stores preview colors and verifies the palette on WLED before playing—import again if you change it in WLED.
 
+## Override an automated playlist
+
+When **Now playing** says **Started by automation**, use **Apply to lights** in the editor or switch to another playlist to take control. **Manual override** shows which schedule is paused. Choose how long to keep your new look.
+
+- **Until next scheduled event** is the default. The next Start or Stop sent to PixLlama ends the override.
+- **15 minutes**, **30 minutes** or **1 hour** resumes the original playlist automatically. Changing the duration starts a new timer. Applying another look keeps the timer you already set.
+- **Until I change it** ignores scheduled starts. Choose **Resume scheduled playlist** when ready.
+
+**Resume scheduled playlist** returns to the interrupted scene and its remaining time. It uses the version playing when you took over. If the manual playlist finishes first, its final look stays lit. Closing the browser leaves the timer running. Restarting the server, changing controllers or revoking automation access cancels the pending return.
+
+**Stop & turn off**, **Turn off** and a scheduled Stop all end the override, including a timed or indefinite one. A Stop prevents the timer from turning the lights back on. If the controller output changed outside PixLlama, check **Now playing** before taking control again. PixLlama responds to commands from your [automation client](automation.md). It has no copy of your calendar.
+
 ## WLED playlists and manual override
 
 When WLED runs a saved playlist, PixLlama shows its name and current preset. **Pause playlist** keeps that effect running and stops playlist rotation. **Apply to lights**, **Live edit**, and playing a saved scene automatically take control, including for custom pixel patterns. PixLlama remembers the interrupted playlist across browser and server restarts. **Stop live** only stops sending live edits.
@@ -106,7 +120,7 @@ When WLED runs a saved playlist, PixLlama shows its name and current preset. **P
 
 - **Power and brightness** control the connected lights. Release the slider to set the brightness. When the lights are off, use **Turn on** to bring back the last look or select a pick to start something else.
 - **Quick picks** play on the lights immediately. **Choose favorites** lets you pin saved scenes, playlists, and effects on this browser. Selecting hearts in **Effects** changes the same list. Remove all favorites to see suggestions again. Quick effects keep the current brightness if the lights are on and start at 80% if off. Saved scenes and playlists use their stored levels.
-- **PixLlama playlists** show the current scene, progress, time remaining, and the next scene. **Pause** holds the playlist timer while the current WLED effect keeps running. **Resume** continues from the remaining time. **Skip** advances one scene and preserves the pause state. A brightness change lasts until the next scene. **Stop & turn off** ends playback and switches the lights off. Stop a running playlist before starting a different pick.
+- **PixLlama playlists** show the current scene, progress, time remaining, and the next scene. **Pause** holds the playlist timer while the current WLED effect keeps running. **Resume** continues from the remaining time. **Skip** advances one scene and preserves the pause state. A brightness change lasts until the next scene. **Stop & turn off** ends playback and switches the lights off. Use **Switch to** for another saved playlist. To change to a scene or effect during playback, open it in the editor and choose **Apply to lights**.
 - **WLED playlists** have [separate pause and resume behavior](#wled-playlists-and-manual-override). Resuming one starts it from the beginning.
 
 Settings shows **Now playing idle** when there’s no active feed. **Now playing connected** means PixLlama is receiving one color per LED. If the controller doesn’t support the feed or the last check failed, Settings shows **Now playing unavailable**. Open **Now playing** to see the reason and retry.

@@ -138,6 +138,7 @@ for (const engine of [chromium, webkit]) {
     console.log(engine.name(), 'delete, invalid timing, direct save and reload passed')
 
     await tap('Effects')
+    if (phone) await tap('Photo and layout')
     await tap('Edit layout')
     const layout = page.locator('dialog.editor')
     const pitch = page.getByLabel('LED spacing in inches')
@@ -180,6 +181,7 @@ for (const engine of [chromium, webkit]) {
     assert.equal(result.layout.paths.flat().length, points + 1)
     assert.deepEqual(result.scenes, before.scenes)
     await tap('Back to preview')
+    if (phone) await tap('Photo and layout')
     await tap('Edit layout')
     await pitch.fill('4')
     const other = await save({ action: 'layout', layout: { ...result.layout, pitchInches: 6 } })

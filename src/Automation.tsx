@@ -180,7 +180,8 @@ export function Automation({ close }: { close: () => void }) {
             </p>
             <code>{'{"action":"start","name":"Winter"}'}</code>
             <p>
-              Save the returned <code>playing.runId</code>. Use it to stop only that run.
+              Save the returned <code>playing.runId</code>. A stop with this ID also ends any manual
+              override of that schedule.
             </p>
             <code>{'{"action":"stop","runId":"YOUR_RUN_ID"}'}</code>
           </details>
