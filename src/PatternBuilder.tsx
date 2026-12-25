@@ -57,6 +57,7 @@ const units = ['LEDs', 'Inches', 'Feet'] as const
 type Unit = (typeof units)[number]
 
 type Props = {
+  live: boolean
   pattern: Pattern
   count: number
   pitch?: number
@@ -67,6 +68,7 @@ type Props = {
 }
 export function PatternBuilder({
   pattern,
+  live,
   count,
   pitch,
   sceneActions,
@@ -112,13 +114,14 @@ export function PatternBuilder({
     }
     return group
   })
-  function commit(next: Block[], selected = index) {
+  function commit(next: Block[], selected = index, starter = false) {
     if (repeatSize(next) > count || !next.length) return
     if (
       next.length === blocks.length &&
       next.every((b, i) => b.color === blocks[i].color && b.length === blocks[i].length)
     ) {
       select(selected)
+      if (starter && live) change(pattern)
       return
     }
     setHistory((h) => [...h.slice(-39), { blocks, selection: index }])
@@ -183,7 +186,7 @@ export function PatternBuilder({
                 key={s.name}
                 disabled={repeatSize(s.blocks) > count}
                 aria-pressed={JSON.stringify(s.blocks) === JSON.stringify(blocks)}
-                onClick={() => commit(s.blocks, 0)}
+                onClick={() => commit(s.blocks, 0, true)}
               >
                 <span className="starter-swatches">
                   {s.blocks.map((b, i) => (

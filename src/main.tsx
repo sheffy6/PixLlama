@@ -50,6 +50,7 @@ import { plan, PreviewContext, usePreviewSettings, previewDescription, flashes }
 import { Brand, Modal, Palettes, Settings } from './components'
 import { Access, TrustedDevices, type Session } from './Devices'
 import { Setup, useFirstRun } from './Setup'
+import { DraftSession, useInterruptedEditor, useTabDraft, storageWarning } from './drafts'
 import { Editor } from './Editor'
 import { Lights, Photo } from './Lights'
 import { useController } from './useController'
@@ -72,12 +73,21 @@ type Dialog =
   | 'save'
   | 'updateScene'
   | 'delete'
+  | 'discardDesign'
   | 'expand'
   | PlaylistView
   | 'favorites'
   | null
 const categories = ['All', 'Twinkle', 'Motion', 'Ambient', 'Favorites']
 type Scene = Studio['scenes'][number]
+type PreviewDraft = {
+  look: Look
+  pattern?: Pattern
+  patternActive: boolean
+  tab: Tab
+  sources: { effect?: Scene; pattern?: Scene }
+  names: Record<string, string>
+}
 // Carry favorites and the selected run forward on the same browser origin.
 function preference(key: string) {
   const current = 'pixllama-' + key
@@ -93,19 +103,22 @@ function preference(key: string) {
 function App({ session }: { session: Session }) {
   const canManage = session.role === 'owner' || session.role === 'admin'
   const onboarding = useFirstRun(canManage)
-  const [look, setPreview] = useState<Look>(() => defaults(80))
-  const [blocks, setBlocks] = useState(starters[0].blocks)
+  const { initial, store, failed } = useTabDraft<PreviewDraft>('preview')
+  const interrupted = useInterruptedEditor()
+  const restored = useRef(false)
+  const [look, setPreview] = useState<Look>(() => initial?.look ?? defaults(80))
+  const [patternDraft, setPatternDraft] = useState(initial?.pattern)
   const [dragPreview, setDragPreview] = useState<Block[] | null>(null)
   const [patternScene, setPatternScene] = useState(0)
-  const [patternActive, setPatternActive] = useState(false)
-  const pattern: Pattern = { blocks, bri: look.bri }
+  const [patternActive, setPatternActive] = useState(initial?.patternActive ?? false)
+  const pattern: Pattern = patternDraft ?? { blocks: starters[0].blocks, bri: look.bri }
   const design: Design = patternActive ? pattern : look
   const [studio, setStudio] = useState<Studio>({ layout: null, scenes: [], revision: 0 })
   const [access, setAccess] = useState('')
   const [loaded, setLoaded] = useState(false)
-  const [tab, setTab] = useState<Tab>('Effects')
+  const [tab, setTab] = useState<Tab>(initial?.tab ?? 'Effects')
   const [watching, setWatching] = useState(true)
-  const [hasPreview, setHasPreview] = useState(false)
+  const [hasPreview, setHasPreview] = useState(!!initial)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [category, setCategory] = useState('All')
   const [search, setSearch] = useState('')
@@ -114,8 +127,30 @@ function App({ session }: { session: Session }) {
   const [playFlashes, setPlayFlashes] = useState(false)
   const gated = !patternActive && flashes(look.fx)
   const previewPaused = paused || (gated && !playFlashes)
-  const [name, setName] = useState('')
-  const [source, setSource] = useState<Scene>()
+  const [names, setNames] = useState<PreviewDraft['names']>(initial?.names ?? {})
+  const [sources, setSources] = useState<PreviewDraft['sources']>(initial?.sources ?? {})
+  const kind = patternActive ? 'pattern' : 'effect'
+  const source = sources[kind]
+  const nameKey = kind + (dialog === 'updateScene' ? '-update' : '-new')
+  const name = names[nameKey] ?? (dialog === 'updateScene' ? (source?.name ?? '') : '')
+  function setName(value: string) {
+    setNames((previous) => ({ ...previous, [nameKey]: value }))
+  }
+  function setSource(scene?: Scene, key = kind) {
+    setSources((previous) => ({ ...previous, [key]: scene }))
+    setNames((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([id]) => !id.startsWith(key + '-'))),
+    )
+  }
+  useEffect(() => {
+    if (hasPreview) store({ look, pattern: patternDraft, patternActive, tab, sources, names })
+  }, [hasPreview, look, patternDraft, patternActive, tab, sources, names, store])
+  useEffect(() => {
+    if (!loaded || restored.current) return
+    restored.current = true
+    if (interrupted) setDialog(interrupted)
+  }, [loaded, interrupted])
+  const [replacement, setReplacement] = useState<{ next: Design; scene?: Scene }>()
   const [deleting, setDeleting] = useState('')
   const [notice, setNotice] = useState<{ text: string; failed: boolean }>()
   const [error, setError] = useState('')
@@ -185,14 +220,11 @@ function App({ session }: { session: Session }) {
   function setLook(next: Design) {
     const patterned = 'blocks' in next
     setPatternActive(patterned)
-    if (patterned) {
-      setBlocks(next.blocks)
-      setPreview({ ...look, bri: next.bri })
-    } else setPreview(next)
+    if (patterned) setPatternDraft(next)
+    else setPreview(next)
     edit(next)
   }
   function saveScene(replace: boolean) {
-    setName(replace && source ? source.name : '')
     show(replace ? 'updateScene' : 'save')
   }
   // Keep the version the user opened. A background sync can advance the
@@ -375,8 +407,23 @@ function App({ session }: { session: Session }) {
       setBusy(false)
     }
   }
-  function choose(next: Design, scene?: Scene) {
-    setSource(scene)
+  function choose(next: Design, scene?: Scene, confirmed = false) {
+    const key = 'blocks' in next ? 'pattern' : 'effect'
+    const original = sources[key]
+    const previous = key === 'pattern' ? pattern : look
+    const changed = original && JSON.stringify(original.look) !== JSON.stringify(previous)
+    const rename = names[key + '-update']
+    // A named design or an edited saved scene deserves a discard decision.
+    // Ordinary browsing and switching between the two editors stay one tap.
+    if (
+      !confirmed &&
+      (changed || names[key + '-new']?.trim() || (rename !== undefined && rename !== original?.name))
+    ) {
+      setReplacement({ next, scene })
+      show('discardDesign')
+      return
+    }
+    setSource(scene, key)
     setPlayFlashes(false)
     setLook(next)
     if (scenes) {
@@ -393,9 +440,9 @@ function App({ session }: { session: Session }) {
   }
   function switchTab(next: Tab) {
     if (watching) backToPreview()
-    if (next !== 'My scenes' && (next === 'Patterns') !== patternActive) setSource(undefined)
-    if (next === 'Patterns' && !patternActive) setLook(pattern)
-    if ((next === 'Effects' || next === 'Controls') && patternActive) setLook(look)
+    // Browsing only changes the preview. Live output is driven by explicit
+    // design choices and adjustments through setLook, never by navigation.
+    if (next !== 'My scenes') setPatternActive(next === 'Patterns')
     setTab(next)
     window.scrollTo({ top: 0 })
   }
@@ -741,6 +788,7 @@ function App({ session }: { session: Session }) {
               pitch={layout.pitchInches}
               preview={setDragPreview}
               change={setLook}
+              live={live}
               sceneActions={sceneActions}
             />
           ) : (
@@ -834,6 +882,7 @@ function App({ session }: { session: Session }) {
                         onClick={() => {
                           if (look.fx !== e.id || look.native !== (e.meta ? e.name : undefined))
                             choose(makeLook(e, library.allPalettes, look.bri))
+                          else if (live) edit(look)
                         }}
                       >
                         <Lights look={previews.get(e.id)!} paused={paused} />
@@ -916,10 +965,11 @@ function App({ session }: { session: Session }) {
         <Editor
           close={close}
           count={count}
-          layout={layout}
+          studio={studio}
+          sync={setStudio}
           upload={dialog === 'photo'}
-          commit={async (d) => {
-            await update({ action: 'layout', layout: d })
+          saved={() => {
+            close()
             toast('Layout saved')
           }}
         />
@@ -942,18 +992,16 @@ function App({ session }: { session: Session }) {
         <EffectLibrary
           initial={libraryTab}
           library={library}
-          settings={studio.library}
-          busy={busy}
-          error={error}
+          targetId={controller?.targetId}
+          studio={studio}
+          sync={setStudio}
           close={close}
-          save={(changes) =>
-            submit(async () => {
-              await update({ action: 'library', library: changes, targetId: controller?.targetId })
-              setSearch('')
-              setCategory('All')
-              toast('Effect Library saved.')
-            })
-          }
+          saved={() => {
+            close()
+            setSearch('')
+            setCategory('All')
+            toast('Effect Library saved.')
+          }}
         />
       )}
       {dialog === 'palette' && (
@@ -966,25 +1014,18 @@ function App({ session }: { session: Session }) {
         />
       )}
       {dialog === 'phone' && <TrustedDevices close={close} session={session} />}
-      {(onboarding.first || dialog === 'controller') && (
+      {((onboarding.first && !dialog) || dialog === 'controller') && (
         <Setup
           first={onboarding.first}
           session={session}
           controller={controller}
           checking={checking}
           offline={offline}
-          layout={layout}
+          studio={studio}
+          sync={setStudio}
           refresh={() => {
             stopLive()
             refresh()
-          }}
-          saveLayout={async (layout) => {
-            const next = await api<Studio>('studio', {
-              action: 'layout',
-              layout,
-              revision: studio.revision,
-            })
-            setStudio(next)
           }}
           close={() => {
             onboarding.finish()
@@ -1041,7 +1082,7 @@ function App({ session }: { session: Session }) {
                   className="primary"
                   onClick={(event) => {
                     event.preventDefault()
-                    if (name === source?.name) setName('')
+                    setNames({ ...names, [kind + '-new']: name === source?.name ? '' : name })
                     show('save')
                   }}
                 >
@@ -1055,6 +1096,29 @@ function App({ session }: { session: Session }) {
               )}
             </div>
           </form>
+        </Modal>
+      )}
+      {dialog === 'discardDesign' && replacement && (
+        <Modal title="Discard unsaved scene changes?" kind="draft-confirm" close={close}>
+          <p>
+            Opening this design will replace your unsaved{' '}
+            {'blocks' in replacement.next ? 'pattern' : 'effect'} edits.
+            {live && ' Live edit will also send the new design to the lights.'}
+          </p>
+          <div className="row modal-actions end">
+            <button className="outline" onClick={close}>
+              Keep editing
+            </button>
+            <button
+              className="danger"
+              onClick={() => {
+                close()
+                choose(replacement.next, replacement.scene, true)
+              }}
+            >
+              {live ? 'Discard and apply' : 'Discard'}
+            </button>
+          </div>
         </Modal>
       )}
       {dialog === 'delete' && (
@@ -1082,6 +1146,11 @@ function App({ session }: { session: Session }) {
           </div>
         </Modal>
       )}
+      {failed && !dialog && (
+        <p className="toast failed" role="alert">
+          {storageWarning}
+        </p>
+      )}
       {notice && (
         <div
           className={'toast row' + (notice.failed ? ' failed' : '')}
@@ -1095,5 +1164,11 @@ function App({ session }: { session: Session }) {
   )
 }
 createRoot(document.getElementById('root')!).render(
-  <Access>{(session) => <App session={session} />}</Access>,
+  <Access>
+    {(session) => (
+      <DraftSession session={session}>
+        <App session={session} />
+      </DraftSession>
+    )}
+  </Access>,
 )

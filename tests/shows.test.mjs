@@ -580,3 +580,73 @@ test('quick picks use the saved scene and reject stale data and takeover of a ru
   assert.equal((await f.api('show')).runId, run.runId)
   await f.api('show', { action: 'stop', runId: run.runId })
 })
+
+test('rejected manual designs preserve playback, including paused runs and queued steps', async (t) => {
+  const f = await setup(t)
+  const { id } = (await f.save({ ...list, repeats: 0, cues: [{ ...cue, seconds: 60 }, cue] }))
+    .playlists[0]
+  const run = await f.start(id)
+  const tooBig = { ...custom, blocks: [{ length: 340, color: '#ffffff' }] }
+  for (const paused of [false, true]) {
+    const state = paused
+      ? await f.api('show', { action: 'pause', runId: run.runId, step: run.step })
+      : run
+    await f.api('apply', { look: tooBig, count: 300 }, 409)
+    await f.api('apply', { look, count: 299 }, 409)
+    const seg = f.device.state.seg[0]
+    const group = seg.grp
+    seg.grp = 3
+    await f.api('apply', { look, count: 300 }, 409)
+    seg.grp = group
+    const active = await f.api('show?timing=1')
+    assert.equal(active.runId, run.runId)
+    assert.equal(active.step, state.step)
+    assert.equal(active.paused, paused)
+    assert.equal(f.writes.length, 1)
+    if (paused) {
+      const skipped = await f.api('show', { action: 'skip', runId: run.runId, step: state.step })
+      assert.equal(skipped.index, 1)
+      assert.equal(skipped.paused, true)
+    }
+  }
+})
+
+test('a delayed apply cannot take over a playlist started during preflight', async (t) => {
+  const waiting = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  const f = await setup(t, {
+    beforeReadReply: async (n) => {
+      if (n === 2) {
+        waiting.resolve()
+        await gate.promise
+      }
+    },
+  })
+  const { id } = (await f.save(list)).playlists[0]
+  const applying = f.api('apply', { look, count: 300 }, 409)
+  await waiting.promise
+  const playing = f.start(id)
+  try {
+    for (let i = 0; i < 30 && !(await f.api('show')).id; i++) await delay(10)
+    assert.equal((await f.api('show')).id, id)
+  } finally {
+    gate.resolve()
+  }
+  await applying
+  assert.equal((await playing).id, id)
+  assert.equal(f.writes.length, 1)
+})
+
+test('a failed controller confirmation after takeover reports the stopped playlist', async (t) => {
+  const f = await setup(t, {
+    beforeWriteReply(n) {
+      if (n === 2) f.device.state.on = false
+    },
+  })
+  const { id } = (await f.save(list)).playlists[0]
+  await f.start(id)
+  const result = await f.api('apply', { look, count: 300 }, 502)
+  assert.match(result.error, /Playlist stopped.*did not confirm/)
+  assert.equal(f.writes.length, 2)
+  assert.equal((await f.api('show')).id, undefined)
+})

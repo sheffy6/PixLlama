@@ -51,6 +51,8 @@ export function Modal({
       ref={ref}
       onCancel={(e) => {
         e.preventDefault()
+        // Keep Escape inside the top dialog, including portaled confirmations.
+        e.stopPropagation()
         close()
       }}
       aria-label={title}

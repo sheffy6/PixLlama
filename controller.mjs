@@ -128,7 +128,7 @@ export async function lightOutput({
         code: 'RUN_CHANGED',
       })
   }
-  async function apply(look, count, d, run, check, sceneId, metadata) {
+  async function apply(look, count, d, run, check, sceneId, metadata, beforeWrite) {
     if (d.info?.leds?.count !== count) reject('LED count changed. Refresh before applying.')
     if (look.blocks && repeatSize(look.blocks) > count)
       reject('Shorten the pattern so at least one full repeat fits on the lights.')
@@ -148,6 +148,7 @@ export async function lightOutput({
       reject(e.message)
     }
     checkPlaylist(d)
+    beforeWrite?.()
     if (command) {
       if (run) command.tt = Math.round(10 * run.list.cues[run.index].fade)
       const desired = command.seg[0]
@@ -301,7 +302,7 @@ export async function lightOutput({
       await observe(d)
       return d
     },
-    apply: (look, count, check, run, sceneId) =>
+    apply: (look, count, check, run, sceneId, beforeWrite) =>
       serialize(async () => {
         check()
         const designs = run && !run.last ? run.list.cues.map((c) => c.look) : [look]
@@ -334,7 +335,7 @@ export async function lightOutput({
           if (!Number.isInteger(run.count) || run.count <= 0) reject('Check the LED count in WLED.')
           run.started = true
         }
-        return apply(look, run ? run.count : count, device, run, check, sceneId, metadata)
+        return apply(look, run ? run.count : count, device, run, check, sceneId, metadata, beforeWrite)
       }),
     confirmRun: (run, check) =>
       serialize(async () => {

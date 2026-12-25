@@ -84,7 +84,7 @@ async function exercise(engine, phone) {
     await page.reload()
     await page.locator('.status.online').waitFor()
     await tap('My scenes')
-    await press(page.getByText('My roof', { exact: true }))
+    await tap('My roof Pattern')
     await btn('Group 2, #12ABCD, 9 LEDs').waitFor()
     assert.equal(await page.getByRole('slider', { name: 'Brightness' }).inputValue(), '41')
     await tap('One more LED')
@@ -111,7 +111,7 @@ async function exercise(engine, phone) {
       'Second roof',
       'Roof lights',
     ])
-    await press(page.getByText('Second roof', { exact: true }))
+    await tap('Second roof Pattern')
     await btn('Group 1, Gold, 9 LEDs').waitFor()
     // Another browser edits the same scene while this one has the dialog open.
     await tap('Update scene')
@@ -151,7 +151,14 @@ async function exercise(engine, phone) {
     assert.equal(f.device.state.seg[0].frz, false)
     await apply('Candy cane')
     assert.equal(f.device.state.seg[0].fx, 83)
-    await apply('Effects')
+    const writes = f.writes.length
+    await tap('Effects')
+    await tap('Patterns')
+    await tap('Effects')
+    await page.waitForTimeout(350)
+    assert.equal(f.writes.length, writes)
+    assert.equal(f.device.state.seg[0].fx, 83)
+    await apply('Twinklefox')
     assert.equal(f.device.state.seg[0].fx, 80)
     await tap('Preview')
     await tap('Patterns')

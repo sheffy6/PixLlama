@@ -19,7 +19,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react'
-import { api, defaults, sample, type Controller, type DeviceInfo, type Layout } from './model'
+import { api, defaults, sample, type Controller, type DeviceInfo, type Studio } from './model'
 import { Modal } from './components'
 import { Photo } from './Lights'
 import { usePreviews } from './preview'
@@ -115,8 +115,8 @@ type Props = {
   checking: boolean
   offline: string
   refresh: () => void
-  layout: Layout
-  saveLayout: (layout: Layout) => Promise<void>
+  studio: Studio
+  sync: (next: Studio) => void
   close: () => void
 }
 
@@ -127,10 +127,11 @@ export function Setup({
   checking,
   offline,
   refresh,
-  layout,
-  saveLayout,
+  studio,
+  sync,
   close,
 }: Props) {
+  const layout = studio.layout || sample
   const manage = session.role === 'owner' || session.role === 'admin'
   const [step, setStep] = useState<Step>(first ? 'welcome' : 'settings')
   const previews = usePreviews()
@@ -232,10 +233,10 @@ export function Setup({
       <Editor
         count={count}
         upload={step === 'photo'}
-        layout={layout}
+        studio={studio}
+        sync={sync}
         close={() => go(wizard ? 'layout' : 'settings')}
-        commit={async (d) => {
-          await saveLayout(d)
+        saved={() => {
           setSampleChoice(false)
           go(wizard ? 'ready' : 'settings')
         }}
